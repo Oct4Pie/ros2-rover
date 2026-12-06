@@ -122,8 +122,11 @@ class TestEkfNode(unittest.TestCase):
         self.drain()
         self.assertEqual(self.odometry, [], "Samples escaped the reorder window")
         self.advance(10_139)
+        self.wait_for(lambda: bool(self.odometry), "Missing gyro sample inside cutoff")
         self.assertEqual([msg.header.stamp for msg in self.odometry], [stamp(10_080)])
-        latest = self.sample(10_100)
+        self.sample(10_100)
+        self.wait_for(lambda: len(self.odometry) >= 3, "Missing second equal-time wheel sample")
+        latest = self.odometry[-1]
         self.assertEqual(
             [msg.header.stamp for msg in self.odometry],
             [stamp(10_080), stamp(10_100), stamp(10_100)],
