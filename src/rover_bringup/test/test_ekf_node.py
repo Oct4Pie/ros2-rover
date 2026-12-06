@@ -131,7 +131,7 @@ class TestEkfNode(unittest.TestCase):
         self.assertAlmostEqual(self.odometry[-2].twist.twist.linear.x, 0.0)
         self.assertGreater(latest.twist.twist.linear.x, 0.8)
 
-        self.wheel(10_090, speed=-100.0)
+        self.wheel(10_090, speed=-10.0)
         self.wheel(10_150, speed=2.0)
         fresh = self.sample(10_150)
         self.assertEqual(len(self.odometry), 4)
@@ -148,6 +148,9 @@ class TestEkfNode(unittest.TestCase):
         self.wheel(10_080, speed=math.nan)
         self.wheel(20_000)
         self.gyro(10_090, rate=3.0, unavailable=True)
+        self.wheel(10_081, speed=1e300)
+        self.wheel(10_082, turn=-1e300)
+        self.gyro(10_083, rate=1e300)
         self.drain()
         self.wheel(10_100, speed=before.twist.twist.linear.x)
         after = self.sample(10_100)
@@ -187,7 +190,7 @@ class TestEkfNode(unittest.TestCase):
         self.assertEqual(recovered.twist.twist.linear.x, 0.0)
         self.assertGreater(recovered.pose.covariance[0], before.pose.covariance[0] + 0.5)
 
-        self.wheel(11_200, speed=50.0)
+        self.wheel(11_200, speed=5.0)
         self.drain()
         self.advance(1000)
         self.wheel(1000)

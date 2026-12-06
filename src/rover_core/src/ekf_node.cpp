@@ -72,8 +72,12 @@ class EkfNode : public rclcpp::Node {
       return;
     }
     const rclcpp::Time time(stamp, get_clock()->get_clock_type());
+    // Reject impossible readings before they can contaminate persistent filter state.
+    const double first_limit = observation.wheels ? 50.0 : 10'000.0;
     if (time.nanoseconds() <= 0 || !std::isfinite(observation.first) ||
-        !std::isfinite(observation.second) || time > now() + rclcpp::Duration::from_seconds(0.25)) {
+        !std::isfinite(observation.second) || std::abs(observation.first) > first_limit ||
+        std::abs(observation.second) > 10'000.0 ||
+        time > now() + rclcpp::Duration::from_seconds(0.25)) {
       return;
     }
     if (pending_.size() < 512) {
