@@ -21,7 +21,7 @@ flowchart LR
 ## Boundaries and decisions
 
 - `rover_core` owns the C++ estimator, motor protocol, SocketCAN transport and Nav2 plugin. Keep the math and codec independent of ROS callbacks so deterministic tests can exercise real production logic.
-- `rover_bringup` owns composition, Gazebo, robot description, parameters, patrol and recording/metrics tools. The hardware launch consumes wheel odometry, IMU and laser data from separate hardware drivers.
+- `rover_bringup` owns composition, Gazebo, robot description, parameters, patrol and recording/metrics tools. The hardware launch gets wheel odometry from the motor bridge and consumes IMU and laser data from their ROS drivers.
 - SLAM Toolbox alone owns `map → odom`, the custom EKF owns `odom → base_link`, and robot_state_publisher owns the sensor and wheel transforms. The robot_localization baseline publishes odometry on a separate topic with TF disabled. Gazebo world truth is only consumed by evaluation.
 - The filter integrates longitudinal speed and turn rate. Wheel feedback observes speed and rate, while the gyro observes rate plus bias. A single timestamp-ordered prediction path handles both sources. Details and covariance assumptions are below.
 - The bridge polls raw SocketCAN using nonblocking I/O and uses a steady-clock watchdog, independent of ROS time. A stale or invalid command latches zero output until another valid command arrives. A controller that understands the documented wire contract must also disable torque when frames go missing. There is no universal motor-controller CAN protocol.

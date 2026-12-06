@@ -27,7 +27,7 @@ test: build vcan-module
 	$(DOCKER_RUN) --cap-add=NET_ADMIN $(IMAGE) scripts/test-in-container.sh
 
 demo: build
-	$(DOCKER_RUN) --init --name $(DEMO_CONTAINER) $(IMAGE) \
+	$(DOCKER_RUN) --init --env TINI_KILL_PROCESS_GROUP=1 --name $(DEMO_CONTAINER) $(IMAGE) \
 		xvfb-run -a -s '-screen 0 1280x720x24' ros2 launch rover_bringup sim.launch.py patrol:=true
 
 shell: build
