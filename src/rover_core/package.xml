@@ -3,8 +3,8 @@
   <name>rover_core</name>
   <version>0.1.0</version>
   <description>Planar state estimation, CAN motor interface and navigation behavior.</description>
-  <maintainer email="maintainer@example.org">Rover maintainers</maintainer>
-  <license>Apache-2.0</license>
+  <maintainer email="oct4pie@example.invalid">oct4pie</maintainer>
+  <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>rclcpp</depend>
   <depend>eigen</depend>

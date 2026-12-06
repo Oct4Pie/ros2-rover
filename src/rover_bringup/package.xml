@@ -3,8 +3,8 @@
   <name>rover_bringup</name>
   <version>0.1.0</version>
   <description>Gazebo, SLAM, Nav2 and hardware composition for a small differential-drive rover.</description>
-  <maintainer email="maintainer@example.org">Rover maintainers</maintainer>
-  <license>Apache-2.0</license>
+  <maintainer email="oct4pie@example.invalid">oct4pie</maintainer>
+  <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
   <exec_depend>lifecycle_msgs</exec_depend>
