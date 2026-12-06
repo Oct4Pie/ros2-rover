@@ -1,6 +1,6 @@
 # Next steps
 
-Physical CAN timing, braking distance, localization on real flooring and battery runtime are **not yet measured**. The local workflow ran on Docker ARM64. A GitHub-hosted workflow run, a Foxglove desktop import and a physical rover video are still pending.
+Physical CAN timing, braking distance, localization on real flooring and battery runtime still need bench measurements. The local workflow ran in ARM64 Docker. A hosted GitHub run, a Foxglove desktop import and a physical rover video are still pending.
 
 ## Build a bench rover
 
@@ -90,7 +90,7 @@ ros2 bag info bags/bench-run
 ## Repeat and extend the software measurements
 
 - Run `make test` on another ARM64 Linux host and compare `artifacts/navigation.json` and `artifacts/vcan.json` across runs. Use the same test image and route for EKF tuning. Collect longer trajectories with different surfaces and gyro bias before choosing between the estimators.
-- Record a demo with `make demo` and `make record`. In Foxglove, open the MCAP and use **Layouts → Import from file** with `tooling/foxglove.layout.json`. Confirm the map, scan and paths move in the expected frame and the three velocity series update.
+- Record a demo with `make demo` and `make record BAG=bags/foxglove-check`. With an authorized Foxglove developer seat, run `open -a Foxglove bags/foxglove-check/*.mcap` on macOS. Use **Layouts → Import from file** with `tooling/foxglove.layout.json`. Confirm the map, scan and paths move in the expected frame and the three velocity series update. [Foxglove local playback](https://docs.foxglove.dev/docs/visualization/connecting/local-data)
 - On an authorized GitHub repository with the workflow already present, use `gh workflow run verify.yml` and `gh run watch`. The same commands run locally as `make lint && make test`.
 
 ### Competing Nav2 clients
@@ -101,12 +101,12 @@ When it prints that the goal was accepted, run the second in another terminal.
 Record each goal's final status and verify the chassis follows the final accepted goal.
 
 ```sh
-docker exec ros2-rover-demo rover-entrypoint ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+docker exec "$(make -s demo-name)" rover-entrypoint ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
   '{pose: {header: {frame_id: map}, pose: {position: {x: 1.45, y: 0.0}, orientation: {w: 1.0}}}}' --feedback
 ```
 
 ```sh
-docker exec ros2-rover-demo rover-entrypoint ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+docker exec "$(make -s demo-name)" rover-entrypoint ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
   '{pose: {header: {frame_id: map}, pose: {position: {x: 1.45, y: 1.65}, orientation: {z: 0.7071, w: 0.7071}}}}' --feedback
 ```
 
@@ -120,29 +120,25 @@ client is blocked by the policy.
 ```sh
 for enclave in /allowed_client /denied_client; do
   docker exec -e ROS_SECURITY_ENABLE=true -e ROS_SECURITY_STRATEGY=Enforce \
-    -e ROS_SECURITY_KEYSTORE=/ws/artifacts/sros2 ros2-rover-demo \
+    -e ROS_SECURITY_KEYSTORE=/ws/artifacts/sros2 "$(make -s demo-name)" \
     rover-entrypoint ros2 run rover_bringup patrol --ros-args --enclave "$enclave" -p use_sim_time:=true
 done
 ```
 
 ### Code coverage
 
-Line and branch coverage are **not yet measured**. Run the instrumented GoogleTest
-targets in a separate build directory to get C++ unit-test coverage. This command
-uses the same Docker image as the full suite.
+The [local results](RESULTS.md) report coverage for the two C++ logic files and the Python tools. Run the instrumented GoogleTest targets in a separate build directory to reproduce the C++ numbers.
 
 ```sh
 make image
-docker run --rm -v "$PWD:/ws" ros2-rover:jazzy bash -c '
-  colcon build --packages-select rover_core --build-base build/coverage \
-    --install-base install/coverage --merge-install \
-    --cmake-args -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=--coverage &&
-  colcon test --packages-select rover_core --build-base build/coverage \
-    --install-base install/coverage --merge-install --return-code-on-test-failure &&
-  mkdir -p artifacts/coverage &&
-  cd artifacts/coverage &&
-  gcov -b -o ../../build/coverage/rover_core/CMakeFiles/rover_logic.dir/src/ekf.cpp.o ../../src/rover_core/src/ekf.cpp &&
-  gcov -b -o ../../build/coverage/rover_core/CMakeFiles/rover_logic.dir/src/can_protocol.cpp.o ../../src/rover_core/src/can_protocol.cpp
+docker run --rm -v "$PWD:/ws" ros2-rover:jazzy bash -ec '
+  cmake -S src/rover_core -B artifacts/coverage/build -DCMAKE_CXX_FLAGS=--coverage
+  cmake --build artifacts/coverage/build --parallel 2 --target test_ekf test_can test_patrol
+  ctest --test-dir artifacts/coverage/build --output-on-failure
+  cd artifacts/coverage
+  for file in ekf can_protocol; do
+    gcov -b -o "build/CMakeFiles/rover_logic.dir/src/$file.cpp.o" "../../src/rover_core/src/$file.cpp"
+  done
 '
 ```
 
