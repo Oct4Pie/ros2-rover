@@ -21,7 +21,7 @@ from rclpy.utilities import remove_ros_args
 
 
 def load_waypoints(path: Path) -> list[tuple[float, float, float]]:
-    document = yaml.safe_load(path.read_text())
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
     rows = document.get("waypoints") if isinstance(document, dict) else None
     if not isinstance(rows, list) or not rows:
         raise ValueError("waypoints must be a non-empty list")
@@ -60,8 +60,18 @@ def run(node: Node, poses: list[tuple[float, float, float]], timeout: float) -> 
         rclpy.spin_until_future_complete(node, result, timeout_sec=timeout)
         response = result.result()
         if response is None:
-            rclpy.spin_until_future_complete(node, handle.cancel_goal_async(), timeout_sec=5)
-            node.get_logger().error(f"Waypoint ({x:.2f}, {y:.2f}) timed out")
+            cancel = handle.cancel_goal_async()
+            rclpy.spin_until_future_complete(node, cancel, timeout_sec=5)
+            reply = cancel.result()
+            if reply and any(info.goal_id == handle.goal_id for info in reply.goals_canceling):
+                rclpy.spin_until_future_complete(node, result, timeout_sec=5)
+            outcome = result.result()
+            status = (
+                "cancellation confirmed"
+                if outcome and outcome.status == GoalStatus.STATUS_CANCELED
+                else "cancellation unconfirmed"
+            )
+            node.get_logger().error(f"Waypoint ({x:.2f}, {y:.2f}) timed out, {status}")
             return 1
         if response.status != GoalStatus.STATUS_SUCCEEDED:
             node.get_logger().error(f"Waypoint ({x:.2f}, {y:.2f}) status {response.status}")
@@ -113,7 +123,7 @@ def main() -> int:
         parser.error("--timeout must be finite and positive")
     try:
         waypoints = load_waypoints(args.waypoints)
-    except (ValueError, OSError, yaml.YAMLError) as error:
+    except (ValueError, OverflowError, OSError, yaml.YAMLError) as error:
         parser.error(str(error))
     rclpy.init()
     try:

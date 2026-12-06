@@ -1,6 +1,8 @@
 import json
 import math
 import os
+import subprocess
+import tempfile
 import time
 import unittest
 from collections.abc import Callable
@@ -68,6 +70,32 @@ class TestNavigation(unittest.TestCase):
                 node.destroy_node()
         finally:
             rclpy.try_shutdown()
+
+    def test_patrol_world_pose_followup_cli_timeout(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rover-waypoints-test-") as directory:
+            route = Path(directory) / "route.yaml"
+            route.write_text("waypoints: [[2.5, 2.5, 0.0]]\n", encoding="utf-8")
+            patrol = subprocess.run(
+                [
+                    "ros2",
+                    "run",
+                    "rover_bringup",
+                    "patrol",
+                    "--waypoints",
+                    str(route),
+                    "--timeout",
+                    "0.5",
+                    "--ros-args",
+                    "-p",
+                    "use_sim_time:=true",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=75,
+            )
+            output = patrol.stdout + patrol.stderr
+            self.assertEqual(patrol.returncode, 1, output)
+            self.assertIn("timed out, cancellation confirmed", output)
 
     def run_patrol(self, node: Node, goals: list[list[float]]) -> None:
         streams: dict[str, list[Point]] = {
