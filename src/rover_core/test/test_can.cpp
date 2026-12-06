@@ -69,3 +69,47 @@ TEST(Watchdog, StopsAtDeadlineAndOnInvalidCommand) {
   watchdog.command({std::numeric_limits<double>::quiet_NaN(), 0.0}, start + 401ms);
   EXPECT_DOUBLE_EQ(watchdog.output(start + 401ms).right, 0.0);
 }
+
+TEST(CanCodec, EncodesEverySupportedSignedWheelRate) {
+  for (int ticks = -1600; ticks <= 1600; ++ticks) {
+    SCOPED_TRACE(ticks);
+    // A different rate on each wheel catches byte swaps and cross-channel copies.
+    const int right = 1600 - ((ticks + 1600 + 701) % 3201);
+    auto frame = rover::encode_command({ticks / 100.0, right / 100.0}, 17);
+    const auto left_word = static_cast<std::uint16_t>(ticks);
+    const auto right_word = static_cast<std::uint16_t>(right);
+    EXPECT_EQ(frame.data[0], left_word & 0xff);
+    EXPECT_EQ(frame.data[1], left_word >> 8);
+    EXPECT_EQ(frame.data[2], right_word & 0xff);
+    EXPECT_EQ(frame.data[3], right_word >> 8);
+    frame.can_id = rover::kFeedbackId;
+    const auto feedback = rover::decode_feedback(frame);
+    ASSERT_TRUE(feedback);
+    EXPECT_DOUBLE_EQ(feedback->velocity.left, ticks / 100.0);
+    EXPECT_DOUBLE_EQ(feedback->velocity.right, right / 100.0);
+  }
+}
+
+TEST(CanCodec, RejectsMalformedFeedbackEvenWithTheCorrectPayload) {
+  auto good = rover::encode_command({-16.0, 16.0}, 255);
+  good.can_id = rover::kFeedbackId;
+  ASSERT_TRUE(rover::decode_feedback(good));
+
+  for (const auto flag : {CAN_EFF_FLAG, CAN_RTR_FLAG, CAN_ERR_FLAG}) {
+    auto frame = good;
+    frame.can_id |= flag;
+    EXPECT_FALSE(rover::decode_feedback(frame)) << flag;
+  }
+  auto frame = good;
+  frame.data[6] = 2;
+  EXPECT_FALSE(rover::decode_feedback(frame));
+  frame = good;
+  frame.data[7] = 1;
+  EXPECT_FALSE(rover::decode_feedback(frame));
+  frame = good;
+  --frame.data[0];  // -16.01 rad/s
+  EXPECT_FALSE(rover::decode_feedback(frame));
+  frame = good;
+  ++frame.data[2];  // +16.01 rad/s
+  EXPECT_FALSE(rover::decode_feedback(frame));
+}

@@ -44,3 +44,35 @@ TEST(Ekf, HoldsPoseAcrossGapAndWrapsYaw) {
 TEST(Ekf, RejectsInvalidProcessNoise) {
   EXPECT_THROW(rover::Ekf(rover::Ekf::State::Zero()), std::invalid_argument);
 }
+
+TEST(Ekf, PropagatesCrossCovarianceThroughMidpointMotion) {
+  // Use the motion equation to numerically differentiate a turning, reversing trajectory.
+  // The comparison checks yaw/rate couplings that a positive-definiteness check would miss.
+  using rover::Ekf;
+  Ekf ekf;
+  ekf.observe_wheels(-0.8, -1.3, 0.005, 0.01);
+  ekf.observe_gyro(-1.15, 0.002);
+  ekf.predict(0.17);
+  const Ekf::State before = ekf.state();
+  const Ekf::Covariance covariance = ekf.covariance();
+  constexpr double dt = 0.28;
+  const auto motion = [dt](Ekf::State state) {
+    const double heading = state(Ekf::Yaw) + state(Ekf::TurnRate) * dt / 2;
+    state(Ekf::X) += state(Ekf::Speed) * dt * std::cos(heading);
+    state(Ekf::Y) += state(Ekf::Speed) * dt * std::sin(heading);
+    state(Ekf::Yaw) += state(Ekf::TurnRate) * dt;
+    return state;
+  };
+  Ekf::Covariance derivative;
+  for (int column = 0; column < Ekf::Count; ++column) {
+    constexpr double step = 1e-5;
+    Ekf::State delta = Ekf::State::Zero();
+    delta(column) = step;
+    derivative.col(column) = (motion(before + delta) - motion(before - delta)) / (2 * step);
+  }
+  Ekf::Covariance expected = derivative * covariance * derivative.transpose();
+  expected.diagonal() += Ekf::default_process_variance() * dt;
+
+  ekf.predict(dt);
+  EXPECT_TRUE(ekf.covariance().isApprox(expected, 1e-9)) << ekf.covariance() - expected;
+}
