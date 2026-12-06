@@ -4,7 +4,7 @@ A small differential-drive rover that maps an indoor workshop and patrols three 
 
 ## Local demo
 
-With Docker running, from this directory:
+Start Docker, then run the demo from this directory.
 
 ```sh
 make demo

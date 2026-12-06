@@ -73,14 +73,14 @@ mkdir -p bags
 candump -L can0 > bags/bench-can.log
 ```
 
-In another terminal while the stack is running:
+Record ROS topics from another terminal while the stack is running.
 
 ```sh
 ros2 bag record --storage mcap --output bags/bench-run --topics \
   /tf /tf_static /map /scan /wheel/odom /imu/data /odom /cmd_vel /diagnostics /metrics
 ```
 
-After validating the wheel direction, emergency stop and speed limits, define conservative poses in `bags/bench-waypoints.yaml` and run:
+After validating the wheel direction, emergency stop and speed limits, define conservative poses in `bags/bench-waypoints.yaml`. Then run the patrol and inspect the bag.
 
 ```sh
 ros2 run rover_bringup patrol --waypoints bags/bench-waypoints.yaml
