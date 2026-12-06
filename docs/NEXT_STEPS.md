@@ -92,3 +92,69 @@ ros2 bag info bags/bench-run
 - Run `make test` on another ARM64 Linux host and compare `artifacts/navigation.json` and `artifacts/vcan.json` across runs. Use the same test image and route for EKF tuning. Collect longer trajectories with different surfaces and gyro bias before choosing between the estimators.
 - Record a demo with `make demo` and `make record`. In Foxglove, open the MCAP and use **Layouts → Import from file** with `tooling/foxglove.layout.json`. Confirm the map, scan and paths move in the expected frame and the three velocity series update.
 - On an authorized GitHub repository with the workflow already present, use `gh workflow run verify.yml` and `gh run watch`. The same commands run locally as `make lint && make test`.
+
+### Competing Nav2 clients
+
+Preemption between independent clients is **not yet measured**. Start `make demo`
+and wait for its first patrol to finish. Run the first command in one terminal.
+When it prints that the goal was accepted, run the second in another terminal.
+Record each goal's final status and verify the chassis follows the final accepted goal.
+
+```sh
+docker exec ros2-rover-demo rover-entrypoint ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+  '{pose: {header: {frame_id: map}, pose: {position: {x: 1.45, y: 0.0}, orientation: {w: 1.0}}}}' --feedback
+```
+
+```sh
+docker exec ros2-rover-demo rover-entrypoint ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+  '{pose: {header: {frame_id: map}, pose: {position: {x: 1.45, y: 1.65}, orientation: {z: 0.7071, w: 0.7071}}}}' --feedback
+```
+
+Authorization is **not yet measured**. The project needs an SROS2 permissions
+policy defining the allowed clients before it can exercise authenticated allow
+and deny cases. With the simulator running under that policy and a disposable
+test keystore mounted at `/ws/artifacts/sros2`, run the patrol client with each
+test enclave. Check that the allowed client can navigate and that the denied
+client is blocked by the policy.
+
+```sh
+for enclave in /allowed_client /denied_client; do
+  docker exec -e ROS_SECURITY_ENABLE=true -e ROS_SECURITY_STRATEGY=Enforce \
+    -e ROS_SECURITY_KEYSTORE=/ws/artifacts/sros2 ros2-rover-demo \
+    rover-entrypoint ros2 run rover_bringup patrol --ros-args --enclave "$enclave" -p use_sim_time:=true
+done
+```
+
+### Code coverage
+
+Line and branch coverage are **not yet measured**. Run the instrumented GoogleTest
+targets in a separate build directory to get C++ unit-test coverage. This command
+uses the same Docker image as the full suite.
+
+```sh
+make image
+docker run --rm -v "$PWD:/ws" ros2-rover:jazzy bash -c '
+  colcon build --packages-select rover_core --build-base build/coverage \
+    --install-base install/coverage --merge-install \
+    --cmake-args -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=--coverage &&
+  colcon test --packages-select rover_core --build-base build/coverage \
+    --install-base install/coverage --merge-install --return-code-on-test-failure &&
+  mkdir -p artifacts/coverage &&
+  cd artifacts/coverage &&
+  gcov -b -o ../../build/coverage/rover_core/CMakeFiles/rover_logic.dir/src/ekf.cpp.o ../../src/rover_core/src/ekf.cpp &&
+  gcov -b -o ../../build/coverage/rover_core/CMakeFiles/rover_logic.dir/src/can_protocol.cpp.o ../../src/rover_core/src/can_protocol.cpp
+'
+```
+
+For Python tool coverage, install coverage.py in a disposable container and run pytest.
+
+```sh
+docker run --rm -v "$PWD:/ws" ros2-rover:jazzy bash -c '
+  apt-get update -qq && apt-get install -y --no-install-recommends python3-coverage &&
+  mkdir -p artifacts/coverage &&
+  export PYTHONPATH=src/rover_bringup COVERAGE_FILE=artifacts/coverage/python.data &&
+  python3 -m coverage run --branch --source=rover_bringup_tools \
+    -m pytest src/rover_bringup/test/test_tools.py &&
+  python3 -m coverage report -m
+'
+```

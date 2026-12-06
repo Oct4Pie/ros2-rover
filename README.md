@@ -32,11 +32,11 @@ docker exec ros2-rover-demo rover-entrypoint ros2 run rover_bringup patrol \
 ## Verify
 
 ```sh
-make lint
 make test
 ```
 
-Lint checks clang-format, Ruff, mypy and shell syntax. The build compiles C++ with warnings as errors. The test suite uses a real vcan interface and a headless Gazebo launch. The integration tests write `artifacts/navigation.json` and `artifacts/vcan.json`. The GitHub Actions workflow uses the same Make targets on ARM64. The included dev container mounts the workspace at `/ws`.
+This command builds the workspace and runs the full suite from a fresh checkout.
+Run `make lint` separately to check clang-format, Ruff, mypy and shell syntax. The build compiles C++ with warnings as errors. The test suite uses Cyclone DDS, a real vcan interface and a headless Gazebo launch. The integration tests write `artifacts/navigation.json` and `artifacts/vcan.json`. The GitHub Actions workflow uses the same Make targets on ARM64. The included dev container mounts the workspace at `/ws`.
 
 If the Docker VM lacks vcan, `make test` first tries loading its existing module. For a matching Ubuntu generic kernel it can also fetch the optional module package. The helper needs `CAP_SYS_MODULE` only for that step. The test container itself just needs `CAP_NET_ADMIN` to create its own interface.
 
