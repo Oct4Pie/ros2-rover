@@ -1,3 +1,5 @@
+import shlex
+import subprocess
 from itertools import zip_longest
 from pathlib import Path
 
@@ -125,3 +127,12 @@ def test_scoring_interpolates_at_limit_and_never_counts_unpaired_points() -> Non
         "sparse": {"samples": 1, "rmse_m": 5.0, "max_m": 5.0},
     }
     assert score(truth, {"ref": reference, "missing": []}) == {}
+
+
+def test_vcan_module_loader_cannot_read_checkout_artifacts() -> None:
+    checkout = Path(__file__).resolve().parents[3]
+    dry_run = subprocess.check_output(["make", "-n", "vcan-module"], cwd=checkout, text=True)
+    privileged, = (line for line in dry_run.splitlines() if "--cap-add=SYS_MODULE" in line)
+    assert "-v" not in shlex.split(privileged.rstrip("\\"))
+    assert "source=/lib/modules,target=/lib/modules,readonly" in dry_run
+    assert "/usr/local/bin/rover-load-vcan" in dry_run

@@ -16,5 +16,6 @@ WORKDIR /ws
 ENV LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
     RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 COPY scripts/ros-entrypoint.sh /usr/local/bin/rover-entrypoint
+COPY scripts/load-vcan.sh /usr/local/bin/rover-load-vcan
 ENTRYPOINT ["/usr/local/bin/rover-entrypoint"]
 CMD ["bash"]

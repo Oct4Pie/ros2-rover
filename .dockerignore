@@ -2,3 +2,4 @@
 !Dockerfile
 !scripts/
 !scripts/ros-entrypoint.sh
+!scripts/load-vcan.sh
