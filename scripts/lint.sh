@@ -13,4 +13,6 @@ else
 fi
 export MYPYPATH=src/rover_bringup
 python3 -m mypy --scripts-are-modules "${python[@]}"
-bash -n scripts/*.sh
+for script in scripts/*.sh; do
+  bash -n "$script"
+done

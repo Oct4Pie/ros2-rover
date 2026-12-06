@@ -8,23 +8,68 @@
         "perspective": false,
         "phi": 0,
         "thetaOffset": 0,
-        "targetOffset": [0, 0, 0],
-        "fovy": 0.785398,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "fovy": 45,
         "near": 0.01,
-        "far": 500
+        "far": 500,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ]
       },
       "topics": {
-        "/map": {"visible": true},
-        "/scan": {"visible": true},
-        "/robot_description": {"visible": true},
-        "/plan": {"visible": true}
+        "/map": {
+          "visible": true
+        },
+        "/scan": {
+          "visible": true
+        },
+        "/plan": {
+          "visible": true
+        }
+      },
+      "layers": {
+        "52ecbf3d-6ecf-4fb9-ba75-18532311456c": {
+          "instanceId": "52ecbf3d-6ecf-4fb9-ba75-18532311456c",
+          "layerId": "foxglove.Urdf",
+          "label": "Rover",
+          "sourceType": "topic",
+          "topic": "/robot_description",
+          "visible": true,
+          "frameLocked": true,
+          "displayMode": "auto",
+          "order": 1
+        }
       }
     },
     "Plot!velocity": {
       "paths": [
-        {"value": "/cmd_vel.linear.x", "enabled": true, "timestampMethod": "receiveTime"},
-        {"value": "/odom.twist.twist.linear.x", "enabled": true, "timestampMethod": "receiveTime"},
-        {"value": "/wheel/odom.twist.twist.linear.x", "enabled": true, "timestampMethod": "receiveTime"}
+        {
+          "value": "/cmd_vel.linear.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/odom.twist.twist.linear.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/wheel/odom.twist.twist.linear.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
       ],
       "xAxisVal": "timestamp",
       "showLegend": true,
@@ -32,12 +77,17 @@
       "showYAxisLabels": true,
       "isSynced": true
     },
-    "RawMessages!metrics": {"topicPath": "/metrics"}
+    "RawMessages!metrics": {
+      "topicPath": "/metrics"
+    }
   },
   "globalVariables": {},
   "userNodes": {},
   "linkedGlobalVariables": [],
-  "playbackConfig": {"speed": 1, "messageOrder": "receiveTime"},
+  "playbackConfig": {
+    "speed": 1,
+    "messageOrder": "receiveTime"
+  },
   "layout": {
     "direction": "row",
     "splitPercentage": 65,

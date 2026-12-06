@@ -38,3 +38,38 @@ Using robot_localization as the only estimator would reduce maintenance but leav
 The state is `[x, y, yaw, v, omega, gyro_bias]`. Over timestep `dt`, predict `x += v dt cos(yaw + omega dt / 2)`, `y += v dt sin(yaw + omega dt / 2)`, and `yaw += omega dt` with angle wrapping. The velocity, turn rate and gyro bias follow random walks. The Jacobian differentiates the midpoint heading with respect to both yaw and turn rate, so the covariance carries how motion uncertainty creates position uncertainty. Predict covariance as `F P Fᵀ + Q(dt)`. The implementation scales per-second diagonal process variances by elapsed time, an approximation whose tuning depends on the motion and sample rate.
 
 Wheel measurements use `h(x) = [v, omega]` and IMU rate uses `h(x) = omega + gyro_bias`. Compute innovation `z - h(x)`, solve `S = H P Hᵀ + R` for the gain `K = P Hᵀ S⁻¹`, update the state, and use Joseph form `(I − KH)P(I − KH)ᵀ + KRKᵀ` to maintain numerical stability. Q expresses model error and bias drift. R expresses the sensor variance for each observation. The yaw estimate drifts with no absolute heading measurement, and the gyro bias is observable only relative to wheel turn rate.
+
+## Simulation and navigation
+
+The URDF places the axle at `base_link`, the lidar ahead of it and the IMU centred above it. Gazebo drives the two wheel joints with the same radius and track used by the CAN bridge. The rear caster supports the chassis with low lateral friction. Gazebo publishes wheel-integrated odometry and independent model-pose odometry. The sensor adapter normalizes frame names and supplies the same wheel and gyro variances to both estimators. The hardware path expects equivalent messages from the motor bridge and sensor drivers.
+
+SLAM Toolbox consumes the lidar scan and the EKF transform. Its transient-local occupancy grid seeds Nav2's global costmap. NavFn plans in `map`. Regulated Pure Pursuit follows the path against an `odom`-frame rolling costmap with live lidar obstacles. The first scans leave a shadow behind the workshop bench. The global planner can plan through unknown cells so it can route around the bench, and the local controller checks its projected motion against the lidar costmap. The behavior tree replans during motion, tries limited recoveries, then ticks `PatrolDwell`. The dwell timer uses a steady clock so it doesn't block the BT tick thread or get stuck when simulation time pauses.
+
+The EKF queues sensor messages for 40 ms by ROS timestamp, applies equal-time observations in arrival order, and drops late data from before the previous filter update. Long input gaps hold pose and increase uncertainty. A wheel timeout clears the old velocity even if gyro samples continue. Rewinding the ROS clock resets the filter. Restart the full launch when changing worlds. Nav2 only uses the custom estimate. The acceptance test interpolates wheel, custom and reference odometry at the same Gazebo truth stamps, with a 120 ms maximum interpolation gap. It uses the common spawn origin and keeps actual odometric drift in the score.
+
+## Motor CAN contract
+
+The bridge assumes a dedicated Classic CAN bus with 11-bit IDs. Both frames use DLC 8. Payload bytes use the following order.
+
+| Byte | Command `0x200` | Feedback `0x201` |
+| --- | --- | --- |
+| 0–1 | Left wheel target | Left wheel measured speed |
+| 2–3 | Right wheel target | Right wheel measured speed |
+| 4 | Sequence counter, wraps at 256 | Independent sequence counter, wraps at 256 |
+| 5 | Reserved, zero | Fault bitmap, any asserted bit inhibits motion |
+| 6 | Protocol version `0x01` | Protocol version `0x01` |
+| 7 | Reserved, zero | Reserved, zero |
+
+Wheel rates are signed little-endian integers in 0.01 rad/s, with forward positive on both sides. The bridge scales both targets together when either would exceed 16 rad/s, preserving curvature. The two feedback rates reconstruct forward and yaw velocities. Feedback also feeds raw wheel odometry for the hardware launch.
+
+Commands repeat every 20 ms as a heartbeat. The bridge sends zero when a command is invalid, feedback fails, or either stream reaches its 250 ms deadline. Duplicate feedback counters cannot renew the deadline or clear a fault. The scheduler adds up to one nominal transmit period, plus dispatch latency. The kernel-bus test allows 350 ms from the last publish to the first zero on the wire, including subscriber delivery and scheduler delay. If the adapter drops, a transmitter fails, or the Linux process hangs, the MCU must stop independently when it loses heartbeat. The emergency stop needs its own power cutoff.
+
+The CAN callback and timer share a single-threaded executor, so they update the watchdog and transport serially. The timer uses monotonic time and a bounded number of nonblocking receives. The command subscription is reliable and keeps one unread sample. The message is an unstamped planar Twist, so the watchdog measures age since callback receipt. The code is soft real time and queueing, process pauses and I/O faults still matter on a loaded computer.
+
+The offline ISO-TP reader works on a different, explicitly selected ID pair in a capture. It reassembles the single-frame and first/consecutive-frame formats and extracts the first UDS data identifier or negative response. Reading a trace requires neither a connected CAN device nor an ECU.
+
+## Verification layers
+
+- GoogleTest exercises the estimator against a known arc and gyro bias. It also checks gap recovery, covariance, the wire codec, saturation, the timing boundary and loading the dwell plugin.
+- `launch_testing` starts the deployed ROS nodes. The vcan test observes CAN frames while ROS time is frozen and checks command silence, a controller fault and a repeated feedback counter. The navigation test requires an occupied and free map, success on all actions, fresh world pose within tolerance, paired estimator samples and timing metrics.
+- Python tests cover temporal alignment and ISO-TP length, timeout, sequence and rollover. CI runs these checks and the full software-rendered simulator on ARM Linux in Docker.
