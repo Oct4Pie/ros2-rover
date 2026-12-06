@@ -1,9 +1,9 @@
-#include "rover_core/ekf.hpp"
-
-#include <Eigen/Cholesky>
 #include <gtest/gtest.h>
 
+#include <Eigen/Cholesky>
 #include <cmath>
+
+#include "rover_core/ekf.hpp"
 
 TEST(Ekf, TracksCurvatureAndEstimatesGyroBias) {
   rover::Ekf ekf;

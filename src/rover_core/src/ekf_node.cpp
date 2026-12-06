@@ -1,23 +1,27 @@
-#include "rover_core/ekf.hpp"
-
-#include <geometry_msgs/msg/transform_stamped.hpp>
-#include <nav_msgs/msg/odometry.hpp>
-#include <rclcpp/rclcpp.hpp>
-#include <sensor_msgs/msg/imu.hpp>
 #include <tf2_ros/transform_broadcaster.h>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <geometry_msgs/msg/transform_stamped.hpp>
 #include <map>
+#include <nav_msgs/msg/odometry.hpp>
 #include <optional>
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/imu.hpp>
+
+#include "rover_core/ekf.hpp"
 
 namespace rover {
 
 class EkfNode : public rclcpp::Node {
  public:
-  EkfNode() : Node("rover_ekf"), process_variance_(process_variances()), filter_(process_variance_), broadcaster_(*this) {
+  EkfNode()
+      : Node("rover_ekf"),
+        process_variance_(process_variances()),
+        filter_(process_variance_),
+        broadcaster_(*this) {
     odom_frame_ = declare_parameter("odom_frame", "odom");
     base_frame_ = declare_parameter("base_frame", "base_link");
     speed_variance_ = variance("wheel_speed_variance", 0.0025);
@@ -54,8 +58,8 @@ class EkfNode : public rclcpp::Node {
 
   Ekf::State process_variances() {
     const auto defaults = Ekf::default_process_variance();
-    const auto values = declare_parameter("process_variance",
-        std::vector<double>(defaults.data(), defaults.data() + Ekf::Count));
+    const auto values = declare_parameter(
+        "process_variance", std::vector<double>(defaults.data(), defaults.data() + Ekf::Count));
     if (values.size() != Ekf::Count) {
       throw std::invalid_argument("process_variance must contain six values");
     }
@@ -105,8 +109,8 @@ class EkfNode : public rclcpp::Node {
       }
       if (observation.wheels) {
         last_wheels_ = stamp;
-        filter_.observe_wheels(observation.first, observation.second,
-                               speed_variance_, rate_variance_);
+        filter_.observe_wheels(observation.first, observation.second, speed_variance_,
+                               rate_variance_);
       } else {
         filter_.observe_gyro(observation.first, gyro_variance_);
       }
@@ -159,7 +163,7 @@ class EkfNode : public rclcpp::Node {
   tf2_ros::TransformBroadcaster broadcaster_;
   std::string odom_frame_, base_frame_;
   double speed_variance_, rate_variance_, gyro_variance_;
-  std::optional<rclcpp::Time> last_clock_, last_sample_;
+  std::optional<rclcpp::Time> last_clock_, last_sample_, last_wheels_;
   std::multimap<rclcpp::Time, Observation> pending_;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr publisher_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr wheels_;

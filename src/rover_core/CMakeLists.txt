@@ -30,7 +30,7 @@ ament_target_dependencies(can_bridge rclcpp diagnostic_msgs geometry_msgs nav_ms
 
 add_library(rover_patrol_bt SHARED src/patrol_dwell.cpp)
 target_compile_definitions(rover_patrol_bt PRIVATE BT_PLUGIN_EXPORT)
-target_link_libraries(rover_patrol_bt BT::behaviortree_cpp)
+ament_target_dependencies(rover_patrol_bt behaviortree_cpp)
 
 install(TARGETS ekf_node can_bridge DESTINATION lib/${PROJECT_NAME})
 install(TARGETS rover_patrol_bt LIBRARY DESTINATION lib)
@@ -43,7 +43,7 @@ if(BUILD_TESTING)
   target_link_libraries(test_can rover_logic)
   target_compile_definitions(test_can PRIVATE FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/can_trace.log")
   ament_add_gtest(test_patrol test/test_patrol.cpp)
-  target_link_libraries(test_patrol BT::behaviortree_cpp)
+  ament_target_dependencies(test_patrol behaviortree_cpp)
   target_compile_definitions(test_patrol PRIVATE PATROL_LIB="$<TARGET_FILE:rover_patrol_bt>")
   add_dependencies(test_patrol rover_patrol_bt)
 endif()

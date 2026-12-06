@@ -1,10 +1,10 @@
-#include "rover_core/can_protocol.hpp"
-
 #include <gtest/gtest.h>
 
 #include <fstream>
 #include <limits>
 #include <string>
+
+#include "rover_core/can_protocol.hpp"
 
 using namespace std::chrono_literals;
 

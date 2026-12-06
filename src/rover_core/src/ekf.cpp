@@ -35,8 +35,7 @@ void Ekf::predict(double seconds) {
 
   state_(X) += distance * cos_heading;
   state_(Y) += distance * sin_heading;
-  state_(Yaw) = std::remainder(state_(Yaw) + state_(TurnRate) * seconds,
-                              2.0 * std::numbers::pi);
+  state_(Yaw) = std::remainder(state_(Yaw) + state_(TurnRate) * seconds, 2.0 * std::numbers::pi);
   covariance_ = jacobian * covariance_ * jacobian.transpose();
   covariance_.diagonal() += process_variance_ * seconds;
 }
@@ -51,7 +50,7 @@ void Ekf::reset_motion(double gap) {
   covariance_(Yaw, Yaw) += gap * gap;
 }
 
-template<int N>
+template <int N>
 void Ekf::update(const Eigen::Matrix<double, N, 1>& measurement,
                  const Eigen::Matrix<double, N, Count>& model,
                  const Eigen::Matrix<double, N, N>& noise) {
@@ -68,8 +67,7 @@ void Ekf::update(const Eigen::Matrix<double, N, 1>& measurement,
   covariance_ = (updated + updated.transpose()) * 0.5;
 }
 
-void Ekf::observe_wheels(double speed, double rate, double speed_variance,
-                         double rate_variance) {
+void Ekf::observe_wheels(double speed, double rate, double speed_variance, double rate_variance) {
   Eigen::Matrix<double, 2, Count> model = Eigen::Matrix<double, 2, Count>::Zero();
   model(0, Speed) = 1.0;
   model(1, TurnRate) = 1.0;

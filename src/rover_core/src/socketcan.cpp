@@ -1,7 +1,5 @@
 #include "rover_core/socketcan.hpp"
 
-#include "rover_core/can_protocol.hpp"
-
 #include <linux/can/raw.h>
 #include <net/if.h>
 #include <sys/socket.h>
@@ -10,6 +8,8 @@
 #include <cerrno>
 #include <stdexcept>
 #include <system_error>
+
+#include "rover_core/can_protocol.hpp"
 
 namespace rover {
 namespace {

@@ -14,8 +14,7 @@ class Ekf {
   static State default_process_variance();
 
   void predict(double seconds);
-  void observe_wheels(double speed, double rate, double speed_variance,
-                     double rate_variance);
+  void observe_wheels(double speed, double rate, double speed_variance, double rate_variance);
   void observe_gyro(double rate, double variance);
   void reset_motion(double gap);
 
@@ -23,7 +22,7 @@ class Ekf {
   const Covariance& covariance() const { return covariance_; }
 
  private:
-  template<int N>
+  template <int N>
   void update(const Eigen::Matrix<double, N, 1>& measurement,
               const Eigen::Matrix<double, N, Count>& model,
               const Eigen::Matrix<double, N, N>& noise);

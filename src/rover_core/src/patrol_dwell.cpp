@@ -23,8 +23,8 @@ class PatrolDwell : public BT::StatefulActionNode {
   }
 
   BT::NodeStatus onRunning() override {
-    return std::chrono::steady_clock::now() >= deadline_ ?
-        BT::NodeStatus::SUCCESS : BT::NodeStatus::RUNNING;
+    return std::chrono::steady_clock::now() >= deadline_ ? BT::NodeStatus::SUCCESS
+                                                         : BT::NodeStatus::RUNNING;
   }
 
   void onHalted() override { deadline_ = {}; }
@@ -35,6 +35,4 @@ class PatrolDwell : public BT::StatefulActionNode {
 
 }  // namespace rover
 
-BT_REGISTER_NODES(factory) {
-  factory.registerNodeType<rover::PatrolDwell>("PatrolDwell");
-}
+BT_REGISTER_NODES(factory) { factory.registerNodeType<rover::PatrolDwell>("PatrolDwell"); }

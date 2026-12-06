@@ -1,14 +1,13 @@
-#include "rover_core/can_protocol.hpp"
-#include "rover_core/socketcan.hpp"
-
+#include <cmath>
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <nav_msgs/msg/odometry.hpp>
-#include <rclcpp/rclcpp.hpp>
-
-#include <cmath>
 #include <numbers>
+#include <rclcpp/rclcpp.hpp>
 #include <stdexcept>
+
+#include "rover_core/can_protocol.hpp"
+#include "rover_core/socketcan.hpp"
 
 namespace rover {
 using namespace std::chrono_literals;
@@ -105,8 +104,8 @@ class CanBridge : public rclcpp::Node {
         received - *last_feedback_ < 250ms) {
       return;
     }
-    const double dt = last_feedback_ ?
-        std::chrono::duration<double>(received - *last_feedback_).count() : 0.0;
+    const double dt =
+        last_feedback_ ? std::chrono::duration<double>(received - *last_feedback_).count() : 0.0;
     last_feedback_ = received;
     feedback_sequence_ = feedback.sequence;
 
