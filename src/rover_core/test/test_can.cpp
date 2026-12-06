@@ -9,8 +9,7 @@
 using namespace std::chrono_literals;
 
 TEST(CanCodec, ReplaysCandumpRegressionTrace) {
-  // Synthetic controller payloads captured on vcan with candump -L. The replay exercises
-  // signed rates, a reported fault, short DLC, unrelated ID and counter wrap.
+  // The fixture is synthetic controller traffic recorded on vcan.
   std::ifstream fixture(FIXTURE_PATH);
   ASSERT_TRUE(fixture);
   const bool valid[] = {true, true, false, false, true};
@@ -25,11 +24,13 @@ TEST(CanCodec, ReplaysCandumpRegressionTrace) {
     const auto id_start = line.rfind(' ') + 1;
     const auto payload = line.find('#') + 1;
     can_frame frame{};
-    frame.can_id = std::stoul(line.substr(id_start, payload - id_start - 1), nullptr, 16);
+    frame.can_id =
+        std::stoul(line.substr(id_start, payload - id_start - 1), nullptr, 16);
     frame.len = (line.size() - payload) / 2;
     ASSERT_LE(frame.len, sizeof(frame.data));
     for (unsigned byte = 0; byte < frame.len; ++byte) {
-      frame.data[byte] = std::stoul(line.substr(payload + byte * 2, 2), nullptr, 16);
+      frame.data[byte] =
+          std::stoul(line.substr(payload + byte * 2, 2), nullptr, 16);
     }
     const auto feedback = rover::decode_feedback(frame);
     EXPECT_EQ(feedback.has_value(), valid[i]) << line;
@@ -66,14 +67,16 @@ TEST(Watchdog, StopsAtDeadlineAndOnInvalidCommand) {
   EXPECT_DOUBLE_EQ(watchdog.output(start + 250ms).left, 0.0);
   watchdog.command({1.0, 2.0}, start + 400ms);
   EXPECT_DOUBLE_EQ(watchdog.output(start + 400ms).right, 2.0);
-  watchdog.command({std::numeric_limits<double>::quiet_NaN(), 0.0}, start + 401ms);
+  watchdog.command({std::numeric_limits<double>::quiet_NaN(), 0.0},
+                   start + 401ms);
   EXPECT_DOUBLE_EQ(watchdog.output(start + 401ms).right, 0.0);
 }
 
-TEST(CanCodec, EncodesEverySupportedSignedWheelRate) {
+TEST(CanCodec, EncodesEverySignedRate) {
   for (int ticks = -1600; ticks <= 1600; ++ticks) {
     SCOPED_TRACE(ticks);
-    // A different rate on each wheel catches byte swaps and cross-channel copies.
+    // A different rate on each wheel catches byte swaps and cross-channel
+    // copies.
     const int right = 1600 - ((ticks + 1600 + 701) % 3201);
     auto frame = rover::encode_command({ticks / 100.0, right / 100.0}, 17);
     const auto left_word = static_cast<std::uint16_t>(ticks);
@@ -90,7 +93,7 @@ TEST(CanCodec, EncodesEverySupportedSignedWheelRate) {
   }
 }
 
-TEST(CanCodec, RejectsMalformedFeedbackEvenWithTheCorrectPayload) {
+TEST(CanCodec, RejectsMalformedFeedback) {
   auto good = rover::encode_command({-16.0, 16.0}, 255);
   good.can_id = rover::kFeedbackId;
   ASSERT_TRUE(rover::decode_feedback(good));
@@ -107,9 +110,9 @@ TEST(CanCodec, RejectsMalformedFeedbackEvenWithTheCorrectPayload) {
   frame.data[7] = 1;
   EXPECT_FALSE(rover::decode_feedback(frame));
   frame = good;
-  --frame.data[0];  // -16.01 rad/s
+  --frame.data[0]; // -16.01 rad/s
   EXPECT_FALSE(rover::decode_feedback(frame));
   frame = good;
-  ++frame.data[2];  // +16.01 rad/s
+  ++frame.data[2]; // +16.01 rad/s
   EXPECT_FALSE(rover::decode_feedback(frame));
 }

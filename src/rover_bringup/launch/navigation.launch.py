@@ -18,45 +18,51 @@ def generate_launch_description() -> LaunchDescription:
         ("nav2_controller", "controller_server"),
         ("nav2_planner", "planner_server"),
         ("nav2_behaviors", "behavior_server"),
-        ("nav2_bt_navigator", "bt_navigator"),
     ]
-    nav_nodes = [
-        Node(
-            package=package,
-            executable=executable,
-            name=executable,
-            parameters=[
-                str(config / "nav2.yaml"),
-                clock,
-                *(
-                    [{"default_nav_to_pose_bt_xml": str(config / "patrol.xml")}]
-                    if executable == "bt_navigator"
-                    else []
-                ),
-            ],
-            output="screen",
-        )
-        for package, executable in servers
-    ]
+    nav_params = [str(config / "nav2.yaml"), clock]
     return LaunchDescription(
         [
             DeclareLaunchArgument("use_sim_time", default_value="false"),
             Node(package="rover_core", executable="ekf_node", parameters=[clock]),
             IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(str(slam / "launch" / "online_async_launch.py")),
+                PythonLaunchDescriptionSource(
+                    str(slam / "launch" / "online_async_launch.py")
+                ),
                 launch_arguments={
                     "slam_params_file": str(config / "slam.yaml"),
                     "use_sim_time": sim_time,
                 }.items(),
             ),
-            *nav_nodes,
+            *[
+                Node(
+                    package=package,
+                    executable=executable,
+                    name=executable,
+                    parameters=nav_params,
+                    output="screen",
+                )
+                for package, executable in servers
+            ],
+            Node(
+                package="nav2_bt_navigator",
+                executable="bt_navigator",
+                name="bt_navigator",
+                parameters=[
+                    *nav_params,
+                    {"default_nav_to_pose_bt_xml": str(config / "patrol.xml")},
+                ],
+                output="screen",
+            ),
             Node(
                 package="nav2_lifecycle_manager",
                 executable="lifecycle_manager",
                 name="lifecycle_manager_navigation",
                 parameters=[
                     clock,
-                    {"autostart": True, "node_names": [name for _, name in servers]},
+                    {
+                        "autostart": True,
+                        "node_names": [*(name for _, name in servers), "bt_navigator"],
+                    },
                 ],
             ),
         ]

@@ -14,17 +14,17 @@ struct ReceivedCanFrame {
 };
 
 class SocketCan {
- public:
-  explicit SocketCan(const std::string& interface);
+public:
+  explicit SocketCan(const std::string &interface);
   ~SocketCan();
-  SocketCan(const SocketCan&) = delete;
-  SocketCan& operator=(const SocketCan&) = delete;
+  SocketCan(const SocketCan &) = delete;
+  SocketCan &operator=(const SocketCan &) = delete;
 
-  void send(const can_frame& frame) const;
+  void send(const can_frame &frame) const;
   std::optional<ReceivedCanFrame> receive() const;
 
- private:
+private:
   int fd_;
 };
 
-}  // namespace rover
+} // namespace rover

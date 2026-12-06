@@ -38,7 +38,9 @@ def generate_launch_description() -> LaunchDescription:
                 parameters=[{"interface": LaunchConfiguration("can_interface")}],
             ),
             IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(str(share / "launch" / "navigation.launch.py")),
+                PythonLaunchDescriptionSource(
+                    str(share / "launch" / "navigation.launch.py")
+                ),
                 launch_arguments={"use_sim_time": "false"}.items(),
             ),
             Node(package="rover_bringup", executable="metrics"),

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run in a Linux container with CAP_SYS_MODULE only when the VM has no vcan.
 set -euo pipefail
 if modprobe vcan 2>/dev/null; then
   exit 0

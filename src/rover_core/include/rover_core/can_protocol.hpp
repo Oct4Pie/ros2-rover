@@ -23,11 +23,12 @@ struct Feedback {
 };
 
 can_frame encode_command(Wheels velocity, std::uint8_t sequence);
-std::optional<Feedback> decode_feedback(const can_frame& frame);
-Wheels inverse_kinematics(double forward, double yaw_rate, double track, double radius);
+std::optional<Feedback> decode_feedback(const can_frame &frame);
+Wheels inverse_kinematics(double forward, double yaw_rate, double track,
+                          double radius);
 
 class Watchdog {
- public:
+public:
   using Clock = std::chrono::steady_clock;
   using Time = Clock::time_point;
 
@@ -37,10 +38,10 @@ class Watchdog {
   bool active(Time now) const;
   Wheels output(Time now) const;
 
- private:
+private:
   Clock::duration timeout_;
   Wheels velocity_;
   std::optional<Time> received_;
 };
 
-}  // namespace rover
+} // namespace rover

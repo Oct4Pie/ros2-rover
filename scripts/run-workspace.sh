@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Use a bind mount when the Docker daemon can see this checkout.
 set -euo pipefail
 platform=$1
 image=$2

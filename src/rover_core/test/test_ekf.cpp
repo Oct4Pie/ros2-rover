@@ -16,7 +16,7 @@ TEST(Ekf, TracksCurvatureAndEstimatesGyroBias) {
     ekf.observe_gyro(rate + bias, 0.0004);
     ekf.predict(dt);
   }
-  const auto& state = ekf.state();
+  const auto &state = ekf.state();
   EXPECT_NEAR(state(rover::Ekf::X), speed / rate * std::sin(3.0), 0.05);
   EXPECT_NEAR(state(rover::Ekf::Y), speed / rate * (1.0 - std::cos(3.0)), 0.05);
   EXPECT_NEAR(state(rover::Ekf::Yaw), 3.0, 0.05);
@@ -45,9 +45,9 @@ TEST(Ekf, RejectsInvalidProcessNoise) {
   EXPECT_THROW(rover::Ekf(rover::Ekf::State::Zero()), std::invalid_argument);
 }
 
-TEST(Ekf, PropagatesCrossCovarianceThroughMidpointMotion) {
-  // Use the motion equation to numerically differentiate a turning, reversing trajectory.
-  // The comparison checks yaw/rate couplings that a positive-definiteness check would miss.
+TEST(Ekf, PropagatesMidpointCovariance) {
+  // Finite differences check yaw/rate couplings that positive definiteness
+  // would miss.
   using rover::Ekf;
   Ekf ekf;
   ekf.observe_wheels(-0.8, -1.3, 0.005, 0.01);
@@ -68,11 +68,13 @@ TEST(Ekf, PropagatesCrossCovarianceThroughMidpointMotion) {
     constexpr double step = 1e-5;
     Ekf::State delta = Ekf::State::Zero();
     delta(column) = step;
-    derivative.col(column) = (motion(before + delta) - motion(before - delta)) / (2 * step);
+    derivative.col(column) =
+        (motion(before + delta) - motion(before - delta)) / (2 * step);
   }
   Ekf::Covariance expected = derivative * covariance * derivative.transpose();
   expected.diagonal() += Ekf::default_process_variance() * dt;
 
   ekf.predict(dt);
-  EXPECT_TRUE(ekf.covariance().isApprox(expected, 1e-9)) << ekf.covariance() - expected;
+  EXPECT_TRUE(ekf.covariance().isApprox(expected, 1e-9))
+      << ekf.covariance() - expected;
 }

@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Publish wall-time topic cadence, callback timer jitter and CPU usage."""
-
 import json
 import math
 import statistics
@@ -73,7 +71,11 @@ class Metrics(Node):
         self.create_timer(2.0, self.report, clock=steady)
 
     def report(self) -> None:
-        wall, process, cgroup = time.monotonic(), time.process_time(), cgroup_cpu_seconds()
+        wall, process, cgroup = (
+            time.monotonic(),
+            time.process_time(),
+            cgroup_cpu_seconds(),
+        )
         elapsed = wall - self.wall
         summary = {
             "window_seconds": elapsed,

@@ -15,47 +15,51 @@
 namespace rover {
 namespace {
 
-[[noreturn]] void io_error(const char* operation) {
+[[noreturn]] void io_error(const char *operation) {
   throw std::system_error(errno, std::generic_category(), operation);
 }
 
-int open_socket(const std::string& interface) {
+} // namespace
+
+SocketCan::SocketCan(const std::string &interface) {
   const auto index = if_nametoindex(interface.c_str());
   if (index == 0) {
     io_error("CAN interface lookup");
   }
-  const int fd = socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW);
+  const int fd =
+      socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW);
   if (fd < 0) {
     io_error("open CAN socket");
   }
   try {
-    const can_filter filter{kFeedbackId, CAN_SFF_MASK | CAN_EFF_FLAG | CAN_RTR_FLAG};
-    if (setsockopt(fd, SOL_CAN_RAW, CAN_RAW_FILTER, &filter, sizeof(filter)) < 0) {
+    const can_filter filter{kFeedbackId,
+                            CAN_SFF_MASK | CAN_EFF_FLAG | CAN_RTR_FLAG};
+    if (setsockopt(fd, SOL_CAN_RAW, CAN_RAW_FILTER, &filter, sizeof(filter)) <
+        0) {
       io_error("set CAN filter");
     }
     const int enabled = 1;
-    if (setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPNS, &enabled, sizeof(enabled)) < 0) {
+    if (setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPNS, &enabled, sizeof(enabled)) <
+        0) {
       io_error("enable CAN receive timestamps");
     }
     sockaddr_can address{};
     address.can_family = AF_CAN;
     address.can_ifindex = static_cast<int>(index);
-    if (bind(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) < 0) {
+    if (bind(fd, reinterpret_cast<const sockaddr *>(&address),
+             sizeof(address)) < 0) {
       io_error("bind CAN socket");
     }
   } catch (...) {
     close(fd);
     throw;
   }
-  return fd;
+  fd_ = fd;
 }
 
-}  // namespace
-
-SocketCan::SocketCan(const std::string& interface) : fd_(open_socket(interface)) {}
 SocketCan::~SocketCan() { close(fd_); }
 
-void SocketCan::send(const can_frame& frame) const {
+void SocketCan::send(const can_frame &frame) const {
   const auto size = write(fd_, &frame, sizeof(frame));
   if (size < 0) {
     io_error("write CAN frame");
@@ -84,17 +88,20 @@ std::optional<ReceivedCanFrame> SocketCan::receive() const {
   if (size != sizeof(frame)) {
     throw std::runtime_error("short CAN read");
   }
-  for (auto* header = CMSG_FIRSTHDR(&message); header; header = CMSG_NXTHDR(&message, header)) {
-    if (header->cmsg_level == SOL_SOCKET && header->cmsg_type == SCM_TIMESTAMPNS &&
+  for (auto *header = CMSG_FIRSTHDR(&message); header;
+       header = CMSG_NXTHDR(&message, header)) {
+    if (header->cmsg_level == SOL_SOCKET &&
+        header->cmsg_type == SCM_TIMESTAMPNS &&
         header->cmsg_len == CMSG_LEN(sizeof(timespec))) {
       timespec stamp{};
       std::memcpy(&stamp, CMSG_DATA(header), sizeof(stamp));
-      return ReceivedCanFrame{
-          frame, std::chrono::system_clock::time_point(std::chrono::seconds(stamp.tv_sec) +
-                                                       std::chrono::nanoseconds(stamp.tv_nsec))};
+      return ReceivedCanFrame{frame,
+                              std::chrono::system_clock::time_point(
+                                  std::chrono::seconds(stamp.tv_sec) +
+                                  std::chrono::nanoseconds(stamp.tv_nsec))};
     }
   }
   throw std::runtime_error("CAN frame missing kernel timestamp");
 }
 
-}  // namespace rover
+} // namespace rover

@@ -1,5 +1,3 @@
-"""Timestamp alignment for planar trajectory scoring."""
-
 from bisect import bisect_left
 from math import hypot, sqrt
 from statistics import fmean
@@ -21,8 +19,10 @@ def align(truth: list[Point], stamp: float) -> tuple[float, float] | None:
     return x0 + fraction * (x1 - x0), y0 + fraction * (y1 - y0)
 
 
-def score(truth: list[Point], series: dict[str, list[Point]]) -> dict[str, dict[str, float | int]]:
-    """Interpolate all streams at the same world timestamps and score paired errors."""
+def score(
+    truth: list[Point], series: dict[str, list[Point]]
+) -> dict[str, dict[str, float | int]]:
+    # Score only timestamps shared by every estimator.
     truth = sorted(truth)
     ordered = {name: sorted(points) for name, points in series.items()}
     errors: dict[str, list[float]] = {name: [] for name in ordered}

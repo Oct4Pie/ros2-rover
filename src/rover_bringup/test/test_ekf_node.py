@@ -1,5 +1,3 @@
-"""Exercise the installed estimator through DDS with a manually stepped ROS clock."""
-
 import math
 import time
 import unittest
@@ -21,7 +19,9 @@ def generate_test_description() -> LaunchDescription:
     return LaunchDescription(
         [
             LaunchNode(
-                package="rover_core", executable="ekf_node", parameters=[{"use_sim_time": True}]
+                package="rover_core",
+                executable="ekf_node",
+                parameters=[{"use_sim_time": True}],
             ),
             launch_testing.actions.ReadyToTest(),
         ]
@@ -44,16 +44,20 @@ class TestEkfNode(unittest.TestCase):
         self.imu = self.node.create_publisher(Imu, "/imu/data", 10)
         self.odometry: list[Odometry] = []
         self.transforms: list[TFMessage] = []
-        output = self.node.create_subscription(Odometry, "/odom", self.odometry.append, 20)
+        output = self.node.create_subscription(
+            Odometry, "/odom", self.odometry.append, 20
+        )
         tf = self.node.create_subscription(TFMessage, "/tf", self.transforms.append, 20)
         self.wait_for(
-            lambda: all(pub.get_subscription_count() for pub in (self.clock, self.wheels, self.imu))
+            lambda: all(
+                pub.get_subscription_count()
+                for pub in (self.clock, self.wheels, self.imu)
+            )
             and output.get_publisher_count() > 0
             and tf.get_publisher_count() > 0,
             "EKF topic discovery",
         )
-        # Discovery alone does not guarantee delivery of the first best-effort sample.
-        # Exchange warm-up observations before sending any one-shot test inputs.
+        # DDS discovery can complete before the first best-effort sample can get through.
         self.advance(1000)
         deadline = time.monotonic() + 3
         warmup_stamps = [stamp(1400), stamp(1410)]
@@ -63,12 +67,12 @@ class TestEkfNode(unittest.TestCase):
             self.gyro(1410)
             self.drain()
             if all(
-                any(msg.header.stamp == item for msg in self.odometry) for item in warmup_stamps
+                any(msg.header.stamp == item for msg in self.odometry)
+                for item in warmup_stamps
             ):
                 break
         else:
             self.fail("EKF did not receive both warm-up observations")
-        # Rewind the shared process so warm-up observations cannot affect assertions.
         self.advance(1000)
         self.advance(10_000)
         self.odometry.clear()
@@ -113,7 +117,7 @@ class TestEkfNode(unittest.TestCase):
         )
         return self.odometry[-1]
 
-    def test_reorders_within_window_keeps_equal_stamps_and_drops_late_data(self) -> None:
+    def test_reorder_window_and_equal_stamps(self) -> None:
         self.advance(10_100)
         self.wheel(10_100, speed=0.0)
         self.drain()
@@ -125,7 +129,9 @@ class TestEkfNode(unittest.TestCase):
         self.wait_for(lambda: bool(self.odometry), "Missing gyro sample inside cutoff")
         self.assertEqual([msg.header.stamp for msg in self.odometry], [stamp(10_080)])
         self.sample(10_100)
-        self.wait_for(lambda: len(self.odometry) >= 3, "Missing second equal-time wheel sample")
+        self.wait_for(
+            lambda: len(self.odometry) >= 3, "Missing second equal-time wheel sample"
+        )
         latest = self.odometry[-1]
         self.assertEqual(
             [msg.header.stamp for msg in self.odometry],
@@ -140,7 +146,7 @@ class TestEkfNode(unittest.TestCase):
         self.assertEqual(len(self.odometry), 4)
         self.assertGreater(fresh.twist.twist.linear.x, 0.8)
 
-    def test_malformed_observations_do_not_publish_or_kill_the_node(self) -> None:
+    def test_drops_bad_observations(self) -> None:
         self.wheel(10_000)
         before = self.sample(10_000)
         self.wheel(-1000)
@@ -160,10 +166,12 @@ class TestEkfNode(unittest.TestCase):
         self.assertEqual(
             [msg.header.stamp for msg in self.odometry], [stamp(10_000), stamp(10_100)]
         )
-        self.assertAlmostEqual(after.pose.pose.position.x, before.twist.twist.linear.x * 0.1)
+        self.assertAlmostEqual(
+            after.pose.pose.position.x, before.twist.twist.linear.x * 0.1
+        )
         self.assertAlmostEqual(after.twist.twist.angular.z, 0.0)
 
-    def test_gyro_cannot_keep_expired_wheel_speed_alive(self) -> None:
+    def test_wheel_timeout_with_live_gyro(self) -> None:
         self.wheel(10_000)
         speed = self.sample(10_000).twist.twist.linear.x
         self.assertGreater(speed, 0.9)
@@ -180,7 +188,7 @@ class TestEkfNode(unittest.TestCase):
         self.wheel(10_850, speed=-1.0)
         self.assertLess(self.sample(10_850).twist.twist.linear.x, -0.8)
 
-    def test_input_gap_holds_pose_and_rewind_discards_pending_observations(self) -> None:
+    def test_input_gap_and_rewind(self) -> None:
         self.wheel(10_000, turn=0.5)
         self.sample(10_000)
         self.wheel(10_200, turn=0.5)
@@ -191,7 +199,9 @@ class TestEkfNode(unittest.TestCase):
         recovered = self.sample(11_000)
         self.assertEqual(recovered.pose.pose.position, before.pose.pose.position)
         self.assertEqual(recovered.twist.twist.linear.x, 0.0)
-        self.assertGreater(recovered.pose.covariance[0], before.pose.covariance[0] + 0.5)
+        self.assertGreater(
+            recovered.pose.covariance[0], before.pose.covariance[0] + 0.5
+        )
 
         self.wheel(11_200, speed=5.0)
         self.drain()
@@ -199,12 +209,15 @@ class TestEkfNode(unittest.TestCase):
         self.wheel(1000)
         reset = self.sample(1000)
         self.assertEqual(reset.pose.pose.position.x, 0.0)
-        self.assertEqual((reset.header.frame_id, reset.child_frame_id), ("odom", "base_link"))
+        self.assertEqual(
+            (reset.header.frame_id, reset.child_frame_id), ("odom", "base_link")
+        )
         self.advance(11_300)
         self.assertEqual(self.odometry[-1].header.stamp, stamp(1000))
         self.wait_for(
             lambda: any(
-                message.transforms[0].header.stamp == stamp(1000) for message in self.transforms
+                message.transforms[0].header.stamp == stamp(1000)
+                for message in self.transforms
             ),
             "Missing odom to base_link transform after rewind",
         )

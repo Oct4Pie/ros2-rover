@@ -3,7 +3,6 @@ set -euo pipefail
 container=$1
 destination=${2:-bags/rover-$(date -u +%Y%m%dT%H%M%SZ)}
 
-# Docker can check if this container is using the copied workspace by its /ws mount.
 mount_type=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/ws"}}{{.Type}}{{end}}{{end}}' "$container")
 if [[ $mount_type == bind ]]; then
   exec docker exec -it "$container" rover-entrypoint scripts/record-bag.sh "$destination"

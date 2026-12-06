@@ -1,7 +1,11 @@
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    ExecuteProcess,
+    IncludeLaunchDescription,
+)
 from launch.conditions import IfCondition
 from launch.launch_description import LaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -60,7 +64,9 @@ def generate_launch_description() -> LaunchDescription:
             ),
             Node(package="rover_bringup", executable="sim_sensors", parameters=[clock]),
             IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(str(share / "launch" / "navigation.launch.py")),
+                PythonLaunchDescriptionSource(
+                    str(share / "launch" / "navigation.launch.py")
+                ),
                 launch_arguments={"use_sim_time": "true"}.items(),
             ),
             Node(

@@ -33,12 +33,14 @@ def test_isotp_sequence_wraps_before_final_frame() -> None:
     payload = bytes(range(118))
     trace = [f"(1.000) vcan0 7E8#10{len(payload):02X}{payload[:6].hex()}"]
     for seq, start in enumerate(range(6, len(payload), 7), 1):
-        trace.append(f"(1.{seq:03d}) vcan0 7E8#2{seq % 16:X}{payload[start : start + 7].hex()}")
+        trace.append(
+            f"(1.{seq:03d}) vcan0 7E8#2{seq % 16:X}{payload[start : start + 7].hex()}"
+        )
     (message,) = decode(trace, {0x7E8})
     assert message.data == payload
 
 
-def test_estimator_scoring_uses_shared_interpolated_timestamps() -> None:
+def test_scoring_pairs_timestamps() -> None:
     truth = [(0.0, 0.0, 0.0), (0.05, 0.05, 0.0), (0.10, 0.10, 0.0), (0.15, 0.15, 0.0)]
     custom = [(0.025, 0.025, 0.0), (0.125, 0.125, 0.0)]
     wheel = [(0.0, 0.0, 0.2), (0.10, 0.10, 0.2)]
@@ -50,7 +52,7 @@ def test_estimator_scoring_uses_shared_interpolated_timestamps() -> None:
     assert result["wheel"] == {"samples": 2, "rmse_m": 0.2, "max_m": 0.2}
 
 
-def test_isotp_ignores_an_unrepresentable_timestamp_without_losing_transfer() -> None:
+def test_isotp_ignores_infinite_timestamp() -> None:
     prefix = "(1.0) can0 7E8#100862F190524F56"
     suffix = "(1.01) can0 7E8#214552"
     (message,) = decode([prefix, f"({'9' * 400}) can0 7E8#214142", suffix], {0x7E8})
@@ -89,7 +91,9 @@ def test_isotp_reassembles_interleaved_transfers(payload: bytes, pad: bool) -> N
     for tick, frames in enumerate(zip_longest(*streams)):
         for (interface, can_id), frame in zip(expected, frames, strict=True):
             if frame is not None:
-                trace.append(f"({tick / 100:.2f}) {interface} {can_id:03X}#{frame.hex()}")
+                trace.append(
+                    f"({tick / 100:.2f}) {interface} {can_id:03X}#{frame.hex()}"
+                )
         trace.append(f"({tick / 100:.2f}) can0 123#03aabbcc")  # Unselected identifier.
     decoded = list(decode(trace, {0x7E8, 0x7E0}))
     assert len(decoded) == len(expected)
@@ -116,11 +120,10 @@ def test_isotp_timeout_boundary_and_recovery_after_corruption() -> None:
     assert [msg.timestamp for msg in decode(trace, {0x7E8})] == [4.1]
 
 
-def test_scoring_interpolates_at_limit_and_never_counts_unpaired_points() -> None:
+def test_scoring_gap_limit() -> None:
     truth = [(0.12, 0.0, 0.0), (0.06, 0.0, 0.0), (0.0, 0.0, 0.0)]
     reference = [(0.12, 6.0, 8.0), (0.0, 0.0, 0.0)]
     assert align(sorted(reference), 0.06) == (3.0, 4.0)
-    # Exact timestamp matches survive outages, while interpolation inside them does not.
     sparse = [(0.0, 3.0, 4.0), (0.121, 3.0, 4.0)]
     assert score(truth, {"ref": reference, "sparse": sparse}) == {
         "ref": {"samples": 1, "rmse_m": 0.0, "max_m": 0.0},
@@ -131,7 +134,9 @@ def test_scoring_interpolates_at_limit_and_never_counts_unpaired_points() -> Non
 
 def test_vcan_module_loader_cannot_read_checkout_artifacts() -> None:
     checkout = Path(__file__).resolve().parents[3]
-    dry_run = subprocess.check_output(["make", "-n", "vcan-module"], cwd=checkout, text=True)
+    dry_run = subprocess.check_output(
+        ["make", "-n", "vcan-module"], cwd=checkout, text=True
+    )
     commands = dry_run.replace("\\\n", " ").splitlines()
     (privileged,) = (line for line in commands if "--cap-add=SYS_MODULE" in line)
     lexer = shlex.shlex(privileged, posix=True, punctuation_chars=True)

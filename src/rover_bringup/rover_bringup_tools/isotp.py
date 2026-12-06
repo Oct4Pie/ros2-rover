@@ -8,7 +8,9 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-TRACE_LINE = re.compile(r"^\((\d+(?:\.\d+)?)\)\s+([^\s]+)\s+([a-fA-F0-9]{3})#([a-fA-F0-9]{2,16})$")
+TRACE_LINE = re.compile(
+    r"^\((\d+(?:\.\d+)?)\)\s+([^\s]+)\s+([a-fA-F0-9]{3})#([a-fA-F0-9]{2,16})$"
+)
 
 
 @dataclass(frozen=True)
@@ -26,7 +28,9 @@ class Message:
             "payload": self.data.hex().upper(),
         }
         if len(self.data) >= 3 and self.data[0] in (0x22, 0x62):
-            decoded["kind"] = "read_data_request" if self.data[0] == 0x22 else "read_data_response"
+            decoded["kind"] = (
+                "read_data_request" if self.data[0] == 0x22 else "read_data_response"
+            )
             decoded["first_did"] = f"0x{int.from_bytes(self.data[1:3], 'big'):04X}"
         elif len(self.data) == 3 and self.data[0] == 0x7F:
             decoded["kind"] = "negative_response"
@@ -43,8 +47,9 @@ class Transfer:
     next_sequence: int = 1
 
 
-def decode(lines: Iterable[str], ids: set[int], *, timeout: float = 1.0) -> Iterator[Message]:
-    """Reassemble selected IDs independently per interface. Drop incomplete transfers."""
+def decode(
+    lines: Iterable[str], ids: set[int], *, timeout: float = 1.0
+) -> Iterator[Message]:
     transfers: dict[tuple[str, int], Transfer] = {}
     for line in lines:
         parsed = TRACE_LINE.fullmatch(line.strip())
@@ -77,7 +82,9 @@ def decode(lines: Iterable[str], ids: set[int], *, timeout: float = 1.0) -> Iter
                     transfers[key] = Transfer(length, bytearray(frame[2:]), timestamp)
         elif kind == 2 and current:
             remaining = current.length - len(current.data)
-            if low_nibble != current.next_sequence or len(frame) - 1 < min(remaining, 7):
+            if low_nibble != current.next_sequence or len(frame) - 1 < min(
+                remaining, 7
+            ):
                 del transfers[key]
                 continue
             current.data.extend(frame[1 : 1 + remaining])

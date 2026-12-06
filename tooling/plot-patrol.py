@@ -21,12 +21,16 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     report = json.loads(args.report.read_text(encoding="utf-8"))
-    world = Path(__file__).resolve().parents[1] / "src/rover_bringup/worlds/workshop.sdf"
+    world = (
+        Path(__file__).resolve().parents[1] / "src/rover_bringup/worlds/workshop.sdf"
+    )
     bench = ElementTree.parse(world).find(".//model[@name='workbench']")
     if bench is None:
         raise ValueError("Workshop world has no workbench")
     bench_x, bench_y, *_ = map(float, bench.findtext("pose", "").split())
-    width, height, _ = map(float, bench.findtext(".//collision/geometry/box/size", "").split())
+    width, height, _ = map(
+        float, bench.findtext(".//collision/geometry/box/size", "").split()
+    )
 
     bg, panel, ink = "#101b2a", "#152538", "#eef5fa"
     muted, grid, cyan, amber = "#a8bccb", "#324659", "#54dbc6", "#f5c07c"
@@ -46,7 +50,11 @@ def main() -> None:
     ax = fig.add_axes([0.085, 0.15, 0.49, 0.63], facecolor=panel)
     fig.text(0.065, 0.91, "Autonomous workshop patrol", size=27, weight="bold")
     fig.text(
-        0.066, 0.845, "ROS 2 Jazzy  /  Gazebo Harmonic  /  headless ARM64", color=muted, size=12
+        0.066,
+        0.845,
+        "ROS 2 Jazzy  /  Gazebo Harmonic  /  headless ARM64",
+        color=muted,
+        size=12,
     )
 
     _, x, y = zip(*report["ground_truth_txy"], strict=True)
@@ -76,7 +84,9 @@ def main() -> None:
         gx, gy, _ = waypoint["goal"]
         px, py = waypoint["actual_xy_m"]
         ax.plot([gx, px], [gy, py], color=amber, linestyle=":", linewidth=1.1)
-        ax.scatter(gx, gy, color=panel, edgecolors=amber, linewidths=1.8, s=50, zorder=4)
+        ax.scatter(
+            gx, gy, color=panel, edgecolors=amber, linewidths=1.8, s=50, zorder=4
+        )
         ax.annotate(
             str(index),
             (gx, gy),
@@ -86,7 +96,12 @@ def main() -> None:
             weight="bold",
             size=10,
         )
-    ax.set(xlabel="World x (m)", ylabel="World y (m)", xlim=(-0.28, 1.83), ylim=(-0.28, 1.91))
+    ax.set(
+        xlabel="World x (m)",
+        ylabel="World y (m)",
+        xlim=(-0.28, 1.83),
+        ylim=(-0.28, 1.91),
+    )
     ax.set_aspect("equal")
     ax.xaxis.set_major_locator(MultipleLocator(0.5))
     ax.yaxis.set_major_locator(MultipleLocator(0.5))
@@ -98,8 +113,12 @@ def main() -> None:
     side.text(0, 0.94, "WAYPOINT POSITION ERROR", color=muted, size=10, weight="bold")
     for index, waypoint in enumerate(report["waypoints"], 1):
         line = 0.90 - index * 0.095
-        side.text(0, line, f"{index}   {waypoint['position_m']:.3f} m", color=amber, size=13)
-    side.text(0, 0.51, f"{report['simulated_seconds']:.2f} s simulated", color=muted, size=10)
+        side.text(
+            0, line, f"{index}   {waypoint['position_m']:.3f} m", color=amber, size=13
+        )
+    side.text(
+        0, 0.51, f"{report['simulated_seconds']:.2f} s simulated", color=muted, size=10
+    )
     side.plot([0, 1], [0.42, 0.42], color=grid, linewidth=1)
     side.text(0, 0.33, "POSITION RMSE VS. GAZEBO", color=muted, size=10, weight="bold")
     names = {

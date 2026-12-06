@@ -57,13 +57,16 @@ def map_goal(node: Node, x: float, y: float, yaw: float) -> NavigateToPose.Goal:
 
 
 class TestNavigation(unittest.TestCase):
-    def test_patrol_world_pose_and_estimator_error(self) -> None:
+    def test_patrol_and_localization(self) -> None:
         share = Path(get_package_share_directory("rover_bringup"))
-        goals = yaml.safe_load((share / "config" / "waypoints.yaml").read_text())["waypoints"]
+        goals = yaml.safe_load((share / "config" / "waypoints.yaml").read_text())[
+            "waypoints"
+        ]
         rclpy.init()
         try:
             node = Node(
-                "patrol_acceptance", parameter_overrides=[Parameter("use_sim_time", value=True)]
+                "patrol_acceptance",
+                parameter_overrides=[Parameter("use_sim_time", value=True)],
             )
             try:
                 self.run_patrol(node, goals)
@@ -72,7 +75,7 @@ class TestNavigation(unittest.TestCase):
         finally:
             rclpy.try_shutdown()
 
-    def test_patrol_world_pose_followup_cli_timeout(self) -> None:
+    def test_patrol_cli_timeout(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rover-waypoints-test-") as directory:
             route = Path(directory) / "route.yaml"
             route.write_text("waypoints: [[2.5, 2.5, 0.0]]\n", encoding="utf-8")
@@ -98,7 +101,7 @@ class TestNavigation(unittest.TestCase):
             self.assertEqual(patrol.returncode, 1, output)
             self.assertIn("timed out, cancellation confirmed", output)
 
-    def test_records_readable_mcap_from_sim(self) -> None:
+    def test_sim_mcap_readback(self) -> None:
         root = Path(__file__).resolve().parents[3]
         with tempfile.TemporaryDirectory(prefix="rover-record-test-") as directory:
             bag = Path(directory) / "workshop run"
@@ -108,8 +111,12 @@ class TestNavigation(unittest.TestCase):
             try:
                 deadline = time.monotonic() + 8
                 while not list(bag.glob("*.mcap")):
-                    self.assertIsNone(recorder.poll(), "Recorder exited before creating an MCAP")
-                    self.assertLess(time.monotonic(), deadline, "Recorder did not discover /clock")
+                    self.assertIsNone(
+                        recorder.poll(), "Recorder exited before creating an MCAP"
+                    )
+                    self.assertLess(
+                        time.monotonic(), deadline, "Recorder did not discover /clock"
+                    )
                     time.sleep(0.1)
                 time.sleep(3.0)
             finally:
@@ -123,16 +130,24 @@ class TestNavigation(unittest.TestCase):
                         raise
 
             self.assertEqual(recorder.returncode, 0)
-            info = subprocess.check_output(["ros2", "bag", "info", str(bag)], text=True, timeout=10)
+            info = subprocess.check_output(
+                ["ros2", "bag", "info", str(bag)], text=True, timeout=10
+            )
             self.assertIn("mcap", info)
-            metadata = yaml.safe_load((bag / "metadata.yaml").read_text(encoding="utf-8"))
-            channels = metadata["rosbag2_bagfile_information"]["topics_with_message_count"]
+            metadata = yaml.safe_load(
+                (bag / "metadata.yaml").read_text(encoding="utf-8")
+            )
+            channels = metadata["rosbag2_bagfile_information"][
+                "topics_with_message_count"
+            ]
             recorded = {
                 channel["topic_metadata"]["name"]
                 for channel in channels
                 if channel["message_count"] > 0
             }
-            self.assertTrue({"/clock", "/map", "/odom", "/scan", "/tf", "/tf_static"} <= recorded)
+            self.assertTrue(
+                {"/clock", "/map", "/odom", "/scan", "/tf", "/tf_static"} <= recorded
+            )
 
     def run_patrol(self, node: Node, goals: list[list[float]]) -> None:
         streams: dict[str, list[Point]] = {
@@ -159,7 +174,9 @@ class TestNavigation(unittest.TestCase):
             ("custom_ekf", "/odom"),
             ("robot_localization", "/baseline/odom"),
         ):
-            node.create_subscription(Odometry, topic, callback(name), qos_profile_sensor_data)
+            node.create_subscription(
+                Odometry, topic, callback(name), qos_profile_sensor_data
+            )
         node.create_subscription(
             OccupancyGrid,
             "/map",
@@ -176,10 +193,18 @@ class TestNavigation(unittest.TestCase):
         deadline = time.monotonic() + 55.0
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=0.1)
-            if maps and latest_truth and action.server_is_ready() and state.service_is_ready():
+            if (
+                maps
+                and latest_truth
+                and action.server_is_ready()
+                and state.service_is_ready()
+            ):
                 future = state.call_async(GetState.Request())
                 rclpy.spin_until_future_complete(node, future, timeout_sec=0.5)
-                if future.done() and future.result().current_state.id == State.PRIMARY_STATE_ACTIVE:
+                if (
+                    future.done()
+                    and future.result().current_state.id == State.PRIMARY_STATE_ACTIVE
+                ):
                     break
                 if not future.done():
                     state.remove_pending_request(future)
@@ -203,7 +228,9 @@ class TestNavigation(unittest.TestCase):
             rclpy.spin_until_future_complete(node, completion, timeout_sec=55.0)
             self.assertTrue(completion.done(), f"Waypoint {(x, y)} timed out")
             outcome = completion.result()
-            self.assertEqual(outcome.status, GoalStatus.STATUS_SUCCEEDED, f"{(x, y)}: {outcome}")
+            self.assertEqual(
+                outcome.status, GoalStatus.STATUS_SUCCEEDED, f"{(x, y)}: {outcome}"
+            )
             measurement = latest_truth[-1]
             pose = measurement.pose.pose
             distance = math.hypot(x - pose.position.x, y - pose.position.y)
@@ -238,9 +265,13 @@ class TestNavigation(unittest.TestCase):
         truth = [point for point in truth_stream if start <= point[0] <= finish]
         result = score(truth, streams)
         self.assertEqual(set(result), set(streams))
-        self.assertGreaterEqual(result["custom_ekf"]["samples"], max(100, int(0.80 * len(truth))))
+        self.assertGreaterEqual(
+            result["custom_ekf"]["samples"], max(100, int(0.80 * len(truth)))
+        )
         self.assertLess(result["custom_ekf"]["rmse_m"], 0.35)
-        self.assertTrue(any(window.get("odom", {}).get("interval_count", 0) for window in metrics))
+        self.assertTrue(
+            any(window.get("odom", {}).get("interval_count", 0) for window in metrics)
+        )
         report = {
             "waypoints": offsets,
             "estimation": result,
@@ -253,14 +284,17 @@ class TestNavigation(unittest.TestCase):
                 if window.get("cmd_vel", {}).get("interval_count", 0) > 20
             ],
         }
-        # On the return leg cancel only once the chassis has actually started moving.
         report["cancel_settled_max_motion_m"] = self.cancel_moving_goal(
             node, action, goals[1], truth_stream
         )
-        summary = {key: value for key, value in report.items() if key != "ground_truth_txy"}
+        summary = {
+            key: value for key, value in report.items() if key != "ground_truth_txy"
+        }
         print(f"ROVER_NAVIGATION_RESULT {json.dumps(summary)}", flush=True)
         if output := os.environ.get("ROVER_RESULTS_DIR"):
-            (Path(output) / "navigation.json").write_text(json.dumps(report, indent=2) + "\n")
+            (Path(output) / "navigation.json").write_text(
+                json.dumps(report, indent=2) + "\n"
+            )
 
     def cancel_moving_goal(
         self, node: Node, action: ActionClient, goal: list[float], truth: list[Point]
@@ -287,16 +321,19 @@ class TestNavigation(unittest.TestCase):
         rclpy.spin_until_future_complete(node, cancel, timeout_sec=5.0)
         response = cancel.result()
         assert response is not None, "Nav2 did not respond to the cancel request"
-        self.assertIn(handle.goal_id, [goal_info.goal_id for goal_info in response.goals_canceling])
+        self.assertIn(
+            handle.goal_id,
+            [goal_info.goal_id for goal_info in response.goals_canceling],
+        )
         rclpy.spin_until_future_complete(node, completion, timeout_sec=10.0)
         outcome = completion.result()
         assert outcome is not None, "Canceled goal did not reach a terminal state"
         self.assertEqual(outcome.status, GoalStatus.STATUS_CANCELED)
 
-        # Allow simulated braking, then check that fresh ground truth stays still.
         settle_at = truth[-1][0] + 0.35
         wait_for_truth(
-            lambda: truth[-1][0] >= settle_at + 0.65, "Ground truth stopped after cancel"
+            lambda: truth[-1][0] >= settle_at + 0.65,
+            "Ground truth stopped after cancel",
         )
         settled = [(x, y) for stamp, x, y in truth if stamp >= settle_at]
         self.assertGreaterEqual(len(settled), 10)

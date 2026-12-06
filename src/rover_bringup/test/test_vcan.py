@@ -32,7 +32,9 @@ def generate_test_description() -> tuple[LaunchDescription, dict[str, LaunchNode
         executable="can_bridge",
         parameters=[{"interface": INTERFACE, "use_sim_time": True}],
     )
-    return LaunchDescription([bridge, launch_testing.actions.ReadyToTest()]), {"bridge": bridge}
+    return LaunchDescription([bridge, launch_testing.actions.ReadyToTest()]), {
+        "bridge": bridge
+    }
 
 
 class TestVirtualCan(unittest.TestCase):
@@ -52,7 +54,7 @@ class TestVirtualCan(unittest.TestCase):
     def test_motor_watchdog_with_frozen_ros_time(self) -> None:
         self.run_scenario(self.node, self.can)
 
-    def test_old_kernel_feedback_cannot_enable_motion(
+    def test_queued_feedback(
         self, proc_info: ActiveProcInfoHandler, bridge: LaunchNode
     ) -> None:
         proc_info.assertWaitForStartup(bridge)
@@ -66,7 +68,6 @@ class TestVirtualCan(unittest.TestCase):
 
         os.kill(pid, signal.SIGSTOP)
         try:
-            # Confirm the executor is stopped before queuing the frame.
             deadline = time.monotonic() + 2
             while (
                 not Path(f"/proc/{pid}/status")
@@ -92,14 +93,16 @@ class TestVirtualCan(unittest.TestCase):
             wheels.extend(wheel for _, wheel in self.receive_commands(self.can))
         self.assertEqual(set(wheels), {(0, 0)})
 
-    def test_recovery_requires_fresh_command_and_healthy_feedback(self) -> None:
+    def test_recovery_requires_fresh_inputs(self) -> None:
         publisher = self.node.create_publisher(Twist, "/cmd_vel", 1)
         diagnostics: list[DiagnosticStatus] = []
 
         def capture_diagnostics(msg: DiagnosticArray) -> None:
             diagnostics.extend(msg.status)
 
-        self.node.create_subscription(DiagnosticArray, "/diagnostics", capture_diagnostics, 10)
+        self.node.create_subscription(
+            DiagnosticArray, "/diagnostics", capture_diagnostics, 10
+        )
         deadline = time.monotonic() + 9
         while publisher.get_subscription_count() == 0 and time.monotonic() < deadline:
             rclpy.spin_once(self.node, timeout_sec=0.05)
@@ -126,7 +129,11 @@ class TestVirtualCan(unittest.TestCase):
                         fault = 4 if feedback == "fault" else 0
                         version = 2 if feedback == "bad_version" else 1
                         self.can.send(
-                            FRAME.pack(0x201, 8, BODY.pack(400, 400, sequence, fault, version, 0))
+                            FRAME.pack(
+                                0x201,
+                                8,
+                                BODY.pack(400, 400, sequence, fault, version, 0),
+                            )
                         )
                     if speed is not None:
                         command = Twist()
@@ -142,7 +149,6 @@ class TestVirtualCan(unittest.TestCase):
             return wheels
 
         stopped, moving = (0, 0), (400, 400)
-        # Let any feedback from the preceding test expire.
         exchange(0.32, None, "none")
         self.assertEqual(set(exchange(0.12, 0.26, "none")), {stopped})
         self.assertEqual(set(exchange(0.12, None, "healthy")), {stopped})
@@ -170,7 +176,8 @@ class TestVirtualCan(unittest.TestCase):
             exchange(0.34, 0.26, "none", link_down=True)
             self.assertTrue(
                 any(
-                    status.level == DiagnosticStatus.ERROR and status.message == "CAN I/O error"
+                    status.level == DiagnosticStatus.ERROR
+                    and status.message == "CAN I/O error"
                     for status in diagnostics
                 ),
                 f"Expected a transport error with the link down, saw {diagnostics}",
@@ -210,7 +217,9 @@ class TestVirtualCan(unittest.TestCase):
             for timestamp, wheels in self.receive_commands(can):
                 if wheels == expected:
                     active_seen = True
-                    self.assertIsNone(zero_latency, "Expired commands must stay stopped")
+                    self.assertIsNone(
+                        zero_latency, "Expired commands must stay stopped"
+                    )
                 if (
                     active_seen
                     and timestamp >= moving_until
@@ -240,12 +249,13 @@ class TestVirtualCan(unittest.TestCase):
             while time.monotonic() < start + 0.9:
                 now = time.monotonic()
                 if now - last_feedback >= 0.02:
-                    # Keep sending commands during both interlock failures.
                     failed = now - start > 0.35
                     fault = 4 if failed and scenario == "fault" else 0
                     if not failed or scenario != "stuck_counter":
                         sequence = (sequence + 1) % 256
-                    can.send(FRAME.pack(0x201, 8, BODY.pack(400, 400, sequence, fault, 1, 0)))
+                    can.send(
+                        FRAME.pack(0x201, 8, BODY.pack(400, 400, sequence, fault, 1, 0))
+                    )
                     last_feedback = now
                     if failed and fault_at is None:
                         fault_at = now
@@ -271,7 +281,9 @@ class TestVirtualCan(unittest.TestCase):
         if output := os.environ.get("ROVER_RESULTS_DIR"):
             (Path(output) / "vcan.json").write_text(json.dumps(report, indent=2) + "\n")
 
-    def receive_commands(self, can: socket.socket) -> list[tuple[float, tuple[int, int]]]:
+    def receive_commands(
+        self, can: socket.socket
+    ) -> list[tuple[float, tuple[int, int]]]:
         commands: list[tuple[float, tuple[int, int]]] = []
         while True:
             try:
