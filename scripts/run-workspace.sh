@@ -24,6 +24,11 @@ container=$(docker create "${args[@]}" -v /ws "$image" scripts/workspace-entry.s
 finish() {
   local status=$?
   local result_status=0
+  if [[ $(docker inspect --format '{{.State.Running}}' "$container") == true ]]; then
+    # The host shell and attach client can receive Ctrl-C together. Allow ROS
+    # to handle SIGINT before removing the container and its workspace.
+    docker stop --signal SIGINT --time 15 "$container" >/dev/null || result_status=$?
+  fi
   if [[ $mode == test ]]; then
     mkdir -p artifacts build log
     for dir in artifacts build log; do
