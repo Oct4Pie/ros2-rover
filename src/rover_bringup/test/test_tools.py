@@ -43,3 +43,11 @@ def test_estimator_scoring_uses_shared_interpolated_timestamps() -> None:
     result = score(truth, {"custom": custom, "wheel": wheel})
     assert result["custom"] == {"samples": 2, "rmse_m": 0.0, "max_m": 0.0}
     assert result["wheel"] == {"samples": 2, "rmse_m": 0.2, "max_m": 0.2}
+
+
+def test_isotp_ignores_an_unrepresentable_timestamp_without_losing_transfer() -> None:
+    prefix = "(1.0) can0 7E8#100862F190524F56"
+    suffix = "(1.01) can0 7E8#214552"
+    (message,) = decode([prefix, f"({'9' * 400}) can0 7E8#214142", suffix], {0x7E8})
+    assert message.timestamp == 1.01
+    assert message.data == b"\x62\xf1\x90ROVER"

@@ -56,6 +56,8 @@ def decode(lines: Iterable[str], ids: set[int], *, timeout: float = 1.0) -> Iter
             continue
         frame = bytes.fromhex(raw)
         timestamp = float(timestamp_text)
+        if not math.isfinite(timestamp):
+            continue
         key = (interface, can_id)
         kind, low_nibble = frame[0] >> 4, frame[0] & 0x0F
         current = transfers.get(key)
