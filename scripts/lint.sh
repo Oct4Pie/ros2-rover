@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mapfile -d '' cpp < <(find src/rover_core -type f \( -name '*.cpp' -o -name '*.hpp' \) -print0)
-mapfile -d '' python < <(find src/rover_bringup -type f \( -name '*.py' -o -perm /111 \) -print0)
+mapfile -d '' python < <(find src/rover_bringup tooling -type f \( -name '*.py' -o -perm /111 \) -print0)
 if [[ ${1:-} == --fix ]]; then
   clang-format -i "${cpp[@]}"
   ruff check --fix "${python[@]}"
