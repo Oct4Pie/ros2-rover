@@ -18,7 +18,7 @@ format: image
 	$(DOCKER_RUN) $(IMAGE) scripts/lint.sh --fix
 
 vcan-module: image
-	@if ! $(DOCKER_RUN) --cap-add=NET_ADMIN $(IMAGE) ip link add rovercan-probe type vcan; then \
+	@if ! docker run --rm --platform $(PLATFORM) --cap-add=NET_ADMIN $(IMAGE) ip link add rovercan-probe type vcan; then \
 		docker run --rm --platform $(PLATFORM) --cap-add=SYS_MODULE \
 		--mount type=bind,source=/lib/modules,target=/lib/modules,readonly $(IMAGE) /usr/local/bin/rover-load-vcan; \
 	fi
