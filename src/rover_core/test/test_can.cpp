@@ -9,7 +9,7 @@
 using namespace std::chrono_literals;
 
 TEST(CanCodec, ReplaysCandumpRegressionTrace) {
-  // Synthetic controller traffic in candump -L format. The replay exercises
+  // Synthetic controller payloads captured on vcan with candump -L. The replay exercises
   // signed rates, a reported fault, short DLC, unrelated ID and counter wrap.
   std::ifstream fixture(FIXTURE_PATH);
   ASSERT_TRUE(fixture);

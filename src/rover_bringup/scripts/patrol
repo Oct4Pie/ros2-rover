@@ -10,9 +10,13 @@ import rclpy
 import yaml
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
+from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.utilities import remove_ros_args
 
 
@@ -35,16 +39,8 @@ def load_waypoints(path: Path) -> list[tuple[float, float, float]]:
 
 def run(node: Node, poses: list[tuple[float, float, float]], timeout: float) -> int:
     client = ActionClient(node, NavigateToPose, "navigate_to_pose")
-    if not client.wait_for_server(timeout_sec=45):
-        node.get_logger().error("Nav2 action server did not appear")
-        return 1
-    # An action endpoint can be discoverable before its lifecycle node is active.
-    deadline = time.monotonic() + 45
-    while rclpy.ok() and node.count_publishers("map") == 0 and time.monotonic() < deadline:
-        rclpy.spin_once(node, timeout_sec=0.1)
-    lifecycle = wait_for_navigation(node, max(0.0, deadline - time.monotonic()))
-    if not lifecycle:
-        node.get_logger().error("Nav2 lifecycle nodes did not finish starting")
+    if not wait_for_navigation(node, client):
+        node.get_logger().error("Nav2 and the SLAM map did not become ready")
         return 1
     for x, y, yaw in poses:
         goal = NavigateToPose.Goal()
@@ -74,15 +70,25 @@ def run(node: Node, poses: list[tuple[float, float, float]], timeout: float) -> 
     return 0
 
 
-def wait_for_navigation(node: Node, timeout: float) -> bool:
-    from lifecycle_msgs.msg import State
-    from lifecycle_msgs.srv import GetState
+def wait_for_navigation(node: Node, action: ActionClient) -> bool:
+    map_ready = False
 
+    def map_received(msg: OccupancyGrid) -> None:
+        nonlocal map_ready
+        map_ready = bool(msg.data)
+
+    subscription = node.create_subscription(
+        OccupancyGrid,
+        "map",
+        map_received,
+        QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+    )
     client = node.create_client(GetState, "bt_navigator/get_state")
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + 55
     try:
         while rclpy.ok() and time.monotonic() < deadline:
-            if not client.wait_for_service(timeout_sec=0.2):
+            rclpy.spin_once(node, timeout_sec=0.1)
+            if not map_ready or not action.server_is_ready() or not client.service_is_ready():
                 continue
             future = client.call_async(GetState.Request())
             rclpy.spin_until_future_complete(node, future, timeout_sec=0.5)
@@ -91,10 +97,10 @@ def wait_for_navigation(node: Node, timeout: float) -> bool:
                 return True
             if response is None:
                 client.remove_pending_request(future)
-            rclpy.spin_once(node, timeout_sec=0.2)
         return False
     finally:
         node.destroy_client(client)
+        node.destroy_subscription(subscription)
 
 
 def main() -> int:

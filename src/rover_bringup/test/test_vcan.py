@@ -65,7 +65,6 @@ class TestVirtualCan(unittest.TestCase):
         last_feedback = 0.0
         moving_until = last_command + 0.55
         zero_latency = None
-        last_motion_frame = None
         expected = (400, 400)
         while time.monotonic() < moving_until + 0.55:
             now = time.monotonic()
@@ -79,7 +78,6 @@ class TestVirtualCan(unittest.TestCase):
             for timestamp, wheels in self.receive_commands(can):
                 if wheels == expected:
                     active_seen = True
-                    last_motion_frame = timestamp
                     self.assertIsNone(zero_latency, "Expired commands must stay stopped")
                 if (
                     active_seen
@@ -92,7 +90,7 @@ class TestVirtualCan(unittest.TestCase):
 
         self.assertTrue(active_seen)
         self.assertIsNotNone(zero_latency)
-        assert zero_latency is not None and last_motion_frame is not None
+        assert zero_latency is not None
         self.assertGreaterEqual(zero_latency, 0.22)
         self.assertLessEqual(zero_latency, 0.35)
         self.assertTrue(telemetry)
@@ -100,36 +98,43 @@ class TestVirtualCan(unittest.TestCase):
         self.assertEqual(telemetry[-1].header.stamp.sec, 0)
         self.assertEqual(telemetry[-1].header.stamp.nanosec, 0)
 
-        active_seen = False
-        fault_at = None
-        fault_stop = None
-        start = time.monotonic()
-        while time.monotonic() < start + 0.85:
-            now = time.monotonic()
-            # Continue commanding motion through the motor fault.
-            fault = 4 if now - start > 0.35 else 0
-            if now - last_feedback >= 0.02:
-                can.send(FRAME.pack(0x201, 8, BODY.pack(400, 400, sequence, fault, 1, 0)))
-                sequence = (sequence + 1) % 256
-                last_feedback = now
-                if fault and fault_at is None:
-                    fault_at = now
-                publisher.publish(command)
-            for timestamp, wheels in self.receive_commands(can):
-                if wheels == expected:
-                    self.assertIsNone(fault_stop)
-                    active_seen = True
-                if active_seen and fault_at is not None and wheels == (0, 0) and fault_stop is None:
-                    fault_stop = timestamp - fault_at
-            rclpy.spin_once(node, timeout_sec=0.005)
-        self.assertTrue(active_seen)
-        self.assertIsNotNone(fault_stop)
-        assert fault_stop is not None
-        self.assertLessEqual(fault_stop, 0.12)
-        report = {
-            "command_timeout_to_zero_ms": zero_latency * 1000,
-            "fault_to_zero_ms": fault_stop * 1000,
-        }
+        sequence = (sequence - 1) % 256
+        report = {"command_timeout_to_zero_ms": zero_latency * 1000}
+        for scenario, limit in (("fault", 0.12), ("stuck_counter", 0.35)):
+            active_seen = False
+            fault_at = None
+            fault_stop = None
+            start = time.monotonic()
+            while time.monotonic() < start + 0.9:
+                now = time.monotonic()
+                if now - last_feedback >= 0.02:
+                    # Keep sending commands during both interlock failures.
+                    failed = now - start > 0.35
+                    fault = 4 if failed and scenario == "fault" else 0
+                    if not failed or scenario != "stuck_counter":
+                        sequence = (sequence + 1) % 256
+                    can.send(FRAME.pack(0x201, 8, BODY.pack(400, 400, sequence, fault, 1, 0)))
+                    last_feedback = now
+                    if failed and fault_at is None:
+                        fault_at = now
+                    publisher.publish(command)
+                for timestamp, wheels in self.receive_commands(can):
+                    if wheels == expected:
+                        self.assertIsNone(fault_stop, f"{scenario} restarted motion")
+                        active_seen = True
+                    if (
+                        active_seen
+                        and fault_at is not None
+                        and wheels == (0, 0)
+                        and fault_stop is None
+                    ):
+                        fault_stop = timestamp - fault_at
+                rclpy.spin_once(node, timeout_sec=0.005)
+            self.assertTrue(active_seen, f"{scenario} never moved")
+            self.assertIsNotNone(fault_stop, f"{scenario} never stopped")
+            assert fault_stop is not None
+            self.assertLessEqual(fault_stop, limit)
+            report[f"{scenario}_to_zero_ms"] = fault_stop * 1000
         print(f"ROVER_CAN_RESULT {json.dumps(report)}", flush=True)
         if output := os.environ.get("ROVER_RESULTS_DIR"):
             (Path(output) / "vcan.json").write_text(json.dumps(report, indent=2) + "\n")

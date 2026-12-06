@@ -11,6 +11,7 @@
 
 namespace rover {
 using namespace std::chrono_literals;
+constexpr auto kFeedbackTimeout = 250ms;
 
 class CanBridge : public rclcpp::Node {
  public:
@@ -56,11 +57,10 @@ class CanBridge : public rclcpp::Node {
   }
 
   bool feedback_healthy(Watchdog::Time time) const {
-    return last_feedback_ && time - *last_feedback_ < 250ms && fault_bits_ == 0;
+    return last_feedback_ && time - *last_feedback_ < kFeedbackTimeout && fault_bits_ == 0;
   }
 
   void tick() {
-    bool transport_error = false;
     try {
       // Bound work per tick even when the receive queue is continuously full.
       for (int count = 0; count < 32; ++count) {
@@ -73,7 +73,7 @@ class CanBridge : public rclcpp::Node {
         }
       }
     } catch (const std::exception& error) {
-      transport_error = true;
+      transport_error_ = true;
       watchdog_.stop();
       RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "%s", error.what());
     }
@@ -85,13 +85,14 @@ class CanBridge : public rclcpp::Node {
     try {
       bus_.send(encode_command(watchdog_.output(current), command_sequence_++));
     } catch (const std::exception& error) {
-      transport_error = true;
+      transport_error_ = true;
       watchdog_.stop();
       RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "%s", error.what());
     }
     if (++diagnostics_ticks_ == 10) {
       diagnostics_ticks_ = 0;
-      publish_diagnostics(current, transport_error);
+      publish_diagnostics(current, transport_error_);
+      transport_error_ = false;
     }
   }
 
@@ -99,11 +100,12 @@ class CanBridge : public rclcpp::Node {
     if (feedback.faults != 0 || !feedback_healthy(received)) {
       watchdog_.stop();
     }
-    fault_bits_ = feedback.faults;
-    if (last_feedback_ && feedback.sequence == feedback_sequence_ &&
-        received - *last_feedback_ < 250ms) {
+    if (last_feedback_ && feedback.sequence == feedback_sequence_) {
+      // A stuck counter cannot restore motion or clear a reported controller fault.
+      fault_bits_ |= feedback.faults;
       return;
     }
+    fault_bits_ = feedback.faults;
     const double dt =
         last_feedback_ ? std::chrono::duration<double>(received - *last_feedback_).count() : 0.0;
     last_feedback_ = received;
@@ -111,7 +113,7 @@ class CanBridge : public rclcpp::Node {
 
     const double speed = radius_ * (feedback.velocity.left + feedback.velocity.right) / 2.0;
     const double turn = radius_ * (feedback.velocity.right - feedback.velocity.left) / track_;
-    if (dt < 0.25) {
+    if (dt < std::chrono::duration<double>(kFeedbackTimeout).count()) {
       x_ += speed * dt * std::cos(yaw_ + turn * dt / 2.0);
       y_ += speed * dt * std::sin(yaw_ + turn * dt / 2.0);
       yaw_ = std::remainder(yaw_ + turn * dt, 2.0 * std::numbers::pi);
@@ -167,6 +169,7 @@ class CanBridge : public rclcpp::Node {
   std::uint8_t feedback_sequence_ = 0;
   std::uint8_t fault_bits_ = 0;
   int diagnostics_ticks_ = 0;
+  bool transport_error_ = false;
   double x_ = 0.0, y_ = 0.0, yaw_ = 0.0;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_;

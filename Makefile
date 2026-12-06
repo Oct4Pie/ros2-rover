@@ -19,7 +19,7 @@ format: image
 
 vcan-module: image
 	@if ! $(DOCKER_RUN) --cap-add=NET_ADMIN $(IMAGE) ip link add rovercan-probe type vcan; then \
-		$(DOCKER_RUN) --cap-add=SYS_MODULE --security-opt seccomp=unconfined \
+		$(DOCKER_RUN) --cap-add=SYS_MODULE \
 		--mount type=bind,source=/lib/modules,target=/lib/modules,readonly $(IMAGE) scripts/load-vcan.sh; \
 	fi
 

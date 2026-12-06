@@ -9,6 +9,8 @@ install(PROGRAMS scripts/patrol scripts/metrics scripts/sim_sensors DESTINATION 
 
 if(BUILD_TESTING)
   find_package(launch_testing_ament_cmake REQUIRED)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_tools test/test_tools.py)
   add_launch_test(test/test_navigation.py TIMEOUT 200)
   add_launch_test(test/test_vcan.py TIMEOUT 40)
 endif()
