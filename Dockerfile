@@ -9,6 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /opt/rover-lint && /opt/rover-lint/bin/pip install --no-cache-dir ruff==0.11.13
 RUN ln -s /opt/rover-lint/bin/ruff /usr/local/bin/ruff
+RUN apt-get update && apt-get install -y --no-install-recommends python3-hypothesis \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /ws
 ENV LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 COPY scripts/ros-entrypoint.sh /usr/local/bin/rover-entrypoint

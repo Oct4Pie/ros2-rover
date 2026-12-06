@@ -42,6 +42,17 @@ def stamp_of(msg: Odometry) -> float:
     return msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9
 
 
+def map_goal(node: Node, x: float, y: float, yaw: float) -> NavigateToPose.Goal:
+    goal = NavigateToPose.Goal()
+    goal.pose.header.frame_id = "map"
+    goal.pose.header.stamp = node.get_clock().now().to_msg()
+    goal.pose.pose.position.x = x
+    goal.pose.pose.position.y = y
+    goal.pose.pose.orientation.z = math.sin(yaw / 2)
+    goal.pose.pose.orientation.w = math.cos(yaw / 2)
+    return goal
+
+
 class TestNavigation(unittest.TestCase):
     def test_patrol_world_pose_and_estimator_error(self) -> None:
         share = Path(get_package_share_directory("rover_bringup"))
@@ -67,9 +78,11 @@ class TestNavigation(unittest.TestCase):
         metrics: list[dict] = []
 
         def callback(name: str) -> Callable[[Odometry], None]:
+            points = streams[name]
+
             def capture(msg: Odometry) -> None:
                 p = msg.pose.pose.position
-                streams[name].append((stamp_of(msg), p.x, p.y))
+                points.append((stamp_of(msg), p.x, p.y))
                 if name == "truth":
                     latest_truth[:] = [msg]
 
@@ -116,14 +129,7 @@ class TestNavigation(unittest.TestCase):
         offsets = []
         start = stamp_of(latest_truth[-1])
         for x, y, yaw in goals:
-            goal = NavigateToPose.Goal()
-            goal.pose.header.frame_id = "map"
-            goal.pose.header.stamp = node.get_clock().now().to_msg()
-            goal.pose.pose.position.x = x
-            goal.pose.pose.position.y = y
-            goal.pose.pose.orientation.z = math.sin(yaw / 2)
-            goal.pose.pose.orientation.w = math.cos(yaw / 2)
-            sent = action.send_goal_async(goal)
+            sent = action.send_goal_async(map_goal(node, x, y, yaw))
             rclpy.spin_until_future_complete(node, sent, timeout_sec=10.0)
             self.assertTrue(sent.done(), f"Action response timed out for {(x, y)}")
             handle = sent.result()
@@ -156,7 +162,8 @@ class TestNavigation(unittest.TestCase):
             self.assertLessEqual(heading, 0.35)
 
         finish = stamp_of(latest_truth[-1])
-        truth = [point for point in streams.pop("truth") if start <= point[0] <= finish]
+        truth_stream = streams.pop("truth")
+        truth = [point for point in truth_stream if start <= point[0] <= finish]
         result = score(truth, streams)
         self.assertEqual(set(result), set(streams))
         self.assertGreaterEqual(result["custom_ekf"]["samples"], max(100, int(0.80 * len(truth))))
@@ -173,6 +180,53 @@ class TestNavigation(unittest.TestCase):
                 if window.get("cmd_vel", {}).get("interval_count", 0) > 20
             ],
         }
+        # On the return leg cancel only once the chassis has actually started moving.
+        report["cancel_settled_max_motion_m"] = self.cancel_moving_goal(
+            node, action, goals[1], truth_stream
+        )
         print(f"ROVER_NAVIGATION_RESULT {json.dumps(report)}", flush=True)
         if output := os.environ.get("ROVER_RESULTS_DIR"):
             (Path(output) / "navigation.json").write_text(json.dumps(report, indent=2) + "\n")
+
+    def cancel_moving_goal(
+        self, node: Node, action: ActionClient, goal: list[float], truth: list[Point]
+    ) -> float:
+        def wait_for_truth(predicate: Callable[[], bool], description: str) -> None:
+            deadline = time.monotonic() + 20.0
+            while not predicate() and time.monotonic() < deadline:
+                rclpy.spin_once(node, timeout_sec=0.05)
+            self.assertTrue(predicate(), description)
+
+        _, start_x, start_y = truth[-1]
+        sent = action.send_goal_async(map_goal(node, *goal))
+        rclpy.spin_until_future_complete(node, sent, timeout_sec=10.0)
+        handle = sent.result()
+        assert handle is not None, "Cancel scenario goal response timed out"
+        self.assertTrue(handle.accepted)
+        completion = handle.get_result_async()
+        wait_for_truth(
+            lambda: math.hypot(truth[-1][1] - start_x, truth[-1][2] - start_y) > 0.08,
+            "The chassis never started the return leg",
+        )
+        self.assertFalse(completion.done(), "The return leg already finished")
+        cancel = handle.cancel_goal_async()
+        rclpy.spin_until_future_complete(node, cancel, timeout_sec=5.0)
+        response = cancel.result()
+        assert response is not None, "Nav2 did not respond to the cancel request"
+        self.assertIn(handle.goal_id, [goal_info.goal_id for goal_info in response.goals_canceling])
+        rclpy.spin_until_future_complete(node, completion, timeout_sec=10.0)
+        outcome = completion.result()
+        assert outcome is not None, "Canceled goal did not reach a terminal state"
+        self.assertEqual(outcome.status, GoalStatus.STATUS_CANCELED)
+
+        # Allow simulated braking, then check that fresh ground truth stays still.
+        settle_at = truth[-1][0] + 0.35
+        wait_for_truth(
+            lambda: truth[-1][0] >= settle_at + 0.65, "Ground truth stopped after cancel"
+        )
+        settled = [(x, y) for stamp, x, y in truth if stamp >= settle_at]
+        self.assertGreaterEqual(len(settled), 10)
+        x0, y0 = settled[0]
+        excursion = max(math.hypot(x - x0, y - y0) for x, y in settled)
+        self.assertLess(excursion, 0.05, "The chassis kept driving after cancellation")
+        return excursion

@@ -1,13 +1,18 @@
+import errno
 import json
+import math
 import os
 import socket
 import struct
+import subprocess
 import time
 import unittest
 from pathlib import Path
+from typing import Literal
 
 import launch_testing
 import rclpy
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import Twist
 from launch.launch_description import LaunchDescription
 from launch_ros.actions import Node as LaunchNode
@@ -33,20 +38,109 @@ def generate_test_description() -> LaunchDescription:
 
 
 class TestVirtualCan(unittest.TestCase):
-    def test_motor_watchdog_with_frozen_ros_time(self) -> None:
+    def setUp(self) -> None:
         rclpy.init()
         self.addCleanup(rclpy.try_shutdown)
-        with socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW) as can:
-            can.bind((INTERFACE,))
-            can.setblocking(False)
-            can.setsockopt(
-                socket.SOL_CAN_RAW, socket.CAN_RAW_FILTER, struct.pack("=II", 0x200, 0x7FF)
+        self.can = socket.socket(socket.AF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
+        self.addCleanup(self.can.close)
+        self.can.bind((INTERFACE,))
+        self.can.setblocking(False)
+        self.can.setsockopt(
+            socket.SOL_CAN_RAW, socket.CAN_RAW_FILTER, struct.pack("=II", 0x200, 0x7FF)
+        )
+        self.node = Node("vcan_acceptance")
+        self.addCleanup(self.node.destroy_node)
+
+    def test_motor_watchdog_with_frozen_ros_time(self) -> None:
+        self.run_scenario(self.node, self.can)
+
+    def test_recovery_requires_fresh_command_and_healthy_feedback(self) -> None:
+        publisher = self.node.create_publisher(Twist, "/cmd_vel", 1)
+        diagnostics: list[DiagnosticStatus] = []
+
+        def capture_diagnostics(msg: DiagnosticArray) -> None:
+            diagnostics.extend(msg.status)
+
+        self.node.create_subscription(DiagnosticArray, "/diagnostics", capture_diagnostics, 10)
+        deadline = time.monotonic() + 9
+        while publisher.get_subscription_count() == 0 and time.monotonic() < deadline:
+            rclpy.spin_once(self.node, timeout_sec=0.05)
+        self.assertGreater(publisher.get_subscription_count(), 0)
+
+        sequence = 253
+
+        def exchange(
+            duration: float,
+            speed: float | None,
+            feedback: Literal["healthy", "fault", "duplicate", "bad_version", "none"],
+            *,
+            link_down: bool = False,
+        ) -> list[tuple[int, int]]:
+            nonlocal sequence
+            wheels: list[tuple[int, int]] = []
+            deadline = time.monotonic() + duration
+            next_send = 0.0
+            while (now := time.monotonic()) < deadline:
+                if now >= next_send:
+                    if feedback != "none":
+                        if feedback not in ("duplicate", "fault"):
+                            sequence = (sequence + 1) % 256
+                        fault = 4 if feedback == "fault" else 0
+                        version = 2 if feedback == "bad_version" else 1
+                        self.can.send(
+                            FRAME.pack(0x201, 8, BODY.pack(400, 400, sequence, fault, version, 0))
+                        )
+                    if speed is not None:
+                        command = Twist()
+                        command.linear.x = speed
+                        publisher.publish(command)
+                    next_send = now + 0.02
+                try:
+                    wheels.extend(wheel for _, wheel in self.receive_commands(self.can))
+                except OSError as error:
+                    if not link_down or error.errno != errno.ENETDOWN:
+                        raise
+                rclpy.spin_once(self.node, timeout_sec=0.005)
+            return wheels
+
+        stopped, moving = (0, 0), (400, 400)
+        # Let any feedback from the preceding test expire.
+        exchange(0.32, None, "none")
+        self.assertEqual(set(exchange(0.12, 0.26, "none")), {stopped})
+        self.assertEqual(set(exchange(0.12, None, "healthy")), {stopped})
+        self.assertIn(moving, exchange(0.12, 0.26, "healthy"))
+
+        # Even a fault on a repeated counter must stop motion. Healthy duplicates
+        # then arrive well inside the watchdog window, so timeout alone cannot pass.
+        self.assertIn(stopped, exchange(0.10, 0.26, "fault"))
+        self.assertEqual(set(exchange(0.10, 0.26, "duplicate")), {stopped})
+        self.assertEqual(set(exchange(0.12, None, "healthy")), {stopped})
+        self.assertIn(moving, exchange(0.12, 0.26, "healthy"))
+
+        self.assertIn(stopped, exchange(0.12, math.nan, "healthy"))
+        self.assertEqual(set(exchange(0.12, None, "healthy")), {stopped})
+        self.assertIn(moving, exchange(0.12, 0.26, "healthy"))
+
+        self.assertIn(stopped, exchange(0.34, 0.26, "bad_version"))
+        self.assertEqual(set(exchange(0.12, 0.26, "bad_version")), {stopped})
+        self.assertEqual(set(exchange(0.12, None, "healthy")), {stopped})
+        self.assertIn(moving, exchange(0.12, 0.26, "healthy"))
+
+        diagnostics.clear()
+        subprocess.run(["ip", "link", "set", "dev", INTERFACE, "down"], check=True)
+        try:
+            exchange(0.34, 0.26, "none", link_down=True)
+            self.assertTrue(
+                any(
+                    status.level == DiagnosticStatus.ERROR and status.message == "CAN I/O error"
+                    for status in diagnostics
+                ),
+                f"Expected a transport error with the link down, saw {diagnostics}",
             )
-            node = Node("vcan_acceptance")
-            try:
-                self.run_scenario(node, can)
-            finally:
-                node.destroy_node()
+        finally:
+            subprocess.run(["ip", "link", "set", "dev", INTERFACE, "up"], check=True)
+        self.assertEqual(set(exchange(0.12, None, "healthy")), {stopped})
+        self.assertIn(moving, exchange(0.12, 0.26, "healthy"))
 
     def run_scenario(self, node: Node, can: socket.socket) -> None:
         publisher = node.create_publisher(Twist, "/cmd_vel", 1)
