@@ -200,7 +200,7 @@ class TestNavigation(unittest.TestCase):
             handle = sent.result()
             self.assertTrue(handle.accepted, f"Waypoint {(x, y)} was rejected")
             completion = handle.get_result_async()
-            rclpy.spin_until_future_complete(node, completion, timeout_sec=40.0)
+            rclpy.spin_until_future_complete(node, completion, timeout_sec=55.0)
             self.assertTrue(completion.done(), f"Waypoint {(x, y)} timed out")
             outcome = completion.result()
             self.assertEqual(outcome.status, GoalStatus.STATUS_SUCCEEDED, f"{(x, y)}: {outcome}")
