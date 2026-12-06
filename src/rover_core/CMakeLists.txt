@@ -1,0 +1,51 @@
+cmake_minimum_required(VERSION 3.22)
+project(rover_core LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+
+find_package(ament_cmake REQUIRED)
+find_package(Eigen3 REQUIRED)
+find_package(behaviortree_cpp REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
+
+add_library(rover_logic STATIC src/ekf.cpp src/can_protocol.cpp)
+target_include_directories(rover_logic PUBLIC include)
+target_link_libraries(rover_logic PUBLIC Eigen3::Eigen)
+
+add_executable(ekf_node src/ekf_node.cpp)
+target_link_libraries(ekf_node rover_logic)
+ament_target_dependencies(ekf_node rclcpp geometry_msgs nav_msgs sensor_msgs tf2_ros)
+
+add_executable(can_bridge src/can_bridge.cpp src/socketcan.cpp)
+target_link_libraries(can_bridge rover_logic)
+ament_target_dependencies(can_bridge rclcpp diagnostic_msgs geometry_msgs nav_msgs)
+
+add_library(rover_patrol_bt SHARED src/patrol_dwell.cpp)
+target_compile_definitions(rover_patrol_bt PRIVATE BT_PLUGIN_EXPORT)
+target_link_libraries(rover_patrol_bt BT::behaviortree_cpp)
+
+install(TARGETS ekf_node can_bridge DESTINATION lib/${PROJECT_NAME})
+install(TARGETS rover_patrol_bt LIBRARY DESTINATION lib)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_ekf test/test_ekf.cpp)
+  target_link_libraries(test_ekf rover_logic)
+  ament_add_gtest(test_can test/test_can.cpp)
+  target_link_libraries(test_can rover_logic)
+  target_compile_definitions(test_can PRIVATE FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/can_trace.log")
+  ament_add_gtest(test_patrol test/test_patrol.cpp)
+  target_link_libraries(test_patrol BT::behaviortree_cpp)
+  target_compile_definitions(test_patrol PRIVATE PATROL_LIB="$<TARGET_FILE:rover_patrol_bt>")
+  add_dependencies(test_patrol rover_patrol_bt)
+endif()
+
+ament_package()
