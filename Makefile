@@ -23,13 +23,11 @@ vcan-module: image
 		--mount type=bind,source=/lib/modules,target=/lib/modules,readonly $(IMAGE) /usr/local/bin/rover-load-vcan; \
 	fi
 
-test: build vcan-module
-	$(DOCKER_RUN) --init --env TINI_KILL_PROCESS_GROUP=1 --cap-add=NET_ADMIN $(IMAGE) \
-		scripts/test-in-container.sh
+test: image vcan-module
+	scripts/run-workspace.sh $(PLATFORM) $(IMAGE) test
 
-demo: build
-	$(DOCKER_RUN) --init --env TINI_KILL_PROCESS_GROUP=1 --name $(DEMO_CONTAINER) $(IMAGE) \
-		xvfb-run -a -s '-screen 0 1280x720x24' ros2 launch rover_bringup sim.launch.py patrol:=true
+demo: image
+	scripts/run-workspace.sh $(PLATFORM) $(IMAGE) demo "$(DEMO_CONTAINER)"
 
 shell: build
 	$(DOCKER_RUN) -it $(IMAGE) bash
@@ -38,4 +36,4 @@ demo-name:
 	@printf '%s\n' "$(DEMO_CONTAINER)"
 
 record:
-	docker exec -it "$(DEMO_CONTAINER)" rover-entrypoint scripts/record-bag.sh "$$BAG"
+	scripts/record-demo.sh "$(DEMO_CONTAINER)" "$$BAG"
