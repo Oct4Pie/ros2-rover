@@ -1,33 +1,51 @@
 # ROS 2 CAN rover
 
-This ROS 2 rover maps an indoor workshop and drives a three-waypoint patrol in Gazebo. It demonstrates a C++ wheel/IMU estimator, autonomous navigation, and a Linux CAN motor bridge for a differential-drive rover.
+A differential-drive rover that maps an indoor workshop and patrols three waypoints in Gazebo.
+A C++ SocketCAN bridge provides the motor interface for a future hardware build.
 
-![Gazebo ground-truth patrol around a workbench, with waypoint errors and three localization scores](docs/media/workshop-patrol.png)
+[SLAM Toolbox] builds the map and [Nav2] plans and follows the route. The workshop gives the
+wheel/IMU filter a route to score against Gazebo's world pose, while Linux virtual CAN lets
+the motor watchdog run against kernel sockets before a chassis is available.
 
-## Run it
+![Gazebo patrol around a workbench, with waypoint errors and three localization scores](docs/media/workshop-patrol.png)
 
-On an ARM64 machine with Docker running, start the headless patrol. The first run builds the image and ROS workspace. The demo prints each reached waypoint. Press Ctrl-C to stop it.
+## Quick start
+
+Start Docker on an ARM64 host and run these commands from the checkout. The first run builds
+a ROS 2 Jazzy image and workspace. Press Ctrl-C to stop the patrol. The test host needs
+Linux vcan support in the Docker kernel.
 
 ```sh
 make demo
-```
-
-## Test it
-
-```sh
 make test
 ```
 
-The suite drives the Gazebo chassis, checks its world pose against all three goals, and tests the CAN watchdog on a Linux virtual bus. ARM64 CI runs the same command.
+While the demo runs, record with `make record` in another terminal. Stop recording before
+stopping the demo. Open the MCAP under `bags/` and import the
+[Foxglove layout](tooling/foxglove.layout.json). From another terminal, inspect
+metrics or rerun the patrol with a route file under the mounted workspace.
 
-## Architecture
+```sh
+docker exec "$(make -s demo-name)" rover-entrypoint ros2 topic echo /metrics --once
+docker exec "$(make -s demo-name)" rover-entrypoint ros2 run rover_bringup patrol \
+  --waypoints /ws/src/rover_bringup/config/waypoints.yaml --ros-args -p use_sim_time:=true
+```
 
-Gazebo supplies wheel odometry, IMU and lidar. A C++20 EKF feeds SLAM Toolbox and Nav2, and a custom behavior-tree node dwells at each waypoint. On hardware, SocketCAN takes the place of Gazebo for motor commands and wheel feedback. [Design](docs/DESIGN.md)
+## Results
 
-## Measured results
+The pictured run reached all three goals within 0.155 m of the requested positions.
+Across the measured runs, the custom EKF improved on wheel odometry. The
+`robot_localization` reference had lower peak error on every run. On vcan, the first zero
+command after publisher silence arrived in roughly 254–284 ms in the reported runs.
+[Full measurements](docs/RESULTS.md)
 
-Gazebo measured **0.155 m** maximum waypoint error. The custom EKF reduced position RMSE from **0.316 m to 0.206 m** on that run. The CAN bridge sent zero **267 ms** after commands stopped on vcan. [Local results](docs/RESULTS.md)
+## How it was built
 
-## How this was built
+I used AI coding tools and checked the result with GoogleTest, pytest, ROS launch tests,
+Gazebo ground truth, and live vcan frames. The [design](docs/DESIGN.md) covers the filter
+and CAN protocol, and the [bench guide](docs/HARDWARE.md) covers native deployment.
 
-Built with AI coding agents and verified with GoogleTest, Python tests, ROS launch tests, a code review, and measurements from Gazebo and the Linux virtual CAN bus. The [review guide](docs/REVIEW_GUIDE.md) links the brief to code and tests. The [hardware plan](docs/NEXT_STEPS.md) covers the physical work still ahead.
+[MIT](LICENSE)
+
+[SLAM Toolbox]: https://github.com/SteveMacenski/slam_toolbox
+[Nav2]: https://docs.nav2.org/
