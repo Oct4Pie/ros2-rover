@@ -2,10 +2,16 @@
 
 #include <linux/can.h>
 
+#include <chrono>
 #include <optional>
 #include <string>
 
 namespace rover {
+
+struct ReceivedCanFrame {
+  can_frame frame;
+  std::chrono::system_clock::time_point timestamp;
+};
 
 class SocketCan {
  public:
@@ -15,7 +21,7 @@ class SocketCan {
   SocketCan& operator=(const SocketCan&) = delete;
 
   void send(const can_frame& frame) const;
-  std::optional<can_frame> receive() const;
+  std::optional<ReceivedCanFrame> receive() const;
 
  private:
   int fd_;

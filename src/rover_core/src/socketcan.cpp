@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstring>
 #include <stdexcept>
 #include <system_error>
 
@@ -31,6 +32,10 @@ int open_socket(const std::string& interface) {
     const can_filter filter{kFeedbackId, CAN_SFF_MASK | CAN_EFF_FLAG | CAN_RTR_FLAG};
     if (setsockopt(fd, SOL_CAN_RAW, CAN_RAW_FILTER, &filter, sizeof(filter)) < 0) {
       io_error("set CAN filter");
+    }
+    const int enabled = 1;
+    if (setsockopt(fd, SOL_SOCKET, SO_TIMESTAMPNS, &enabled, sizeof(enabled)) < 0) {
+      io_error("enable CAN receive timestamps");
     }
     sockaddr_can address{};
     address.can_family = AF_CAN;
@@ -60,9 +65,16 @@ void SocketCan::send(const can_frame& frame) const {
   }
 }
 
-std::optional<can_frame> SocketCan::receive() const {
+std::optional<ReceivedCanFrame> SocketCan::receive() const {
   can_frame frame{};
-  const auto size = read(fd_, &frame, sizeof(frame));
+  iovec payload{&frame, sizeof(frame)};
+  alignas(cmsghdr) char control[CMSG_SPACE(sizeof(timespec))]{};
+  msghdr message{};
+  message.msg_iov = &payload;
+  message.msg_iovlen = 1;
+  message.msg_control = control;
+  message.msg_controllen = sizeof(control);
+  const auto size = recvmsg(fd_, &message, 0);
   if (size < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
     return std::nullopt;
   }
@@ -72,7 +84,17 @@ std::optional<can_frame> SocketCan::receive() const {
   if (size != sizeof(frame)) {
     throw std::runtime_error("short CAN read");
   }
-  return frame;
+  for (auto* header = CMSG_FIRSTHDR(&message); header; header = CMSG_NXTHDR(&message, header)) {
+    if (header->cmsg_level == SOL_SOCKET && header->cmsg_type == SCM_TIMESTAMPNS &&
+        header->cmsg_len == CMSG_LEN(sizeof(timespec))) {
+      timespec stamp{};
+      std::memcpy(&stamp, CMSG_DATA(header), sizeof(stamp));
+      return ReceivedCanFrame{
+          frame, std::chrono::system_clock::time_point(std::chrono::seconds(stamp.tv_sec) +
+                                                       std::chrono::nanoseconds(stamp.tv_nsec))};
+    }
+  }
+  throw std::runtime_error("CAN frame missing kernel timestamp");
 }
 
 }  // namespace rover

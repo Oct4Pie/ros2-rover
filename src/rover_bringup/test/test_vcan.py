@@ -2,6 +2,7 @@ import errno
 import json
 import math
 import os
+import signal
 import socket
 import struct
 import subprocess
@@ -16,6 +17,7 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import Twist
 from launch.launch_description import LaunchDescription
 from launch_ros.actions import Node as LaunchNode
+from launch_testing.proc_info_handler import ActiveProcInfoHandler
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 
@@ -24,17 +26,13 @@ BODY = struct.Struct("<hhBBBB")
 INTERFACE = os.environ.get("ROVER_CAN_INTERFACE", "rovercan0")
 
 
-def generate_test_description() -> LaunchDescription:
-    return LaunchDescription(
-        [
-            LaunchNode(
-                package="rover_core",
-                executable="can_bridge",
-                parameters=[{"interface": INTERFACE, "use_sim_time": True}],
-            ),
-            launch_testing.actions.ReadyToTest(),
-        ]
+def generate_test_description() -> tuple[LaunchDescription, dict[str, LaunchNode]]:
+    bridge = LaunchNode(
+        package="rover_core",
+        executable="can_bridge",
+        parameters=[{"interface": INTERFACE, "use_sim_time": True}],
     )
+    return LaunchDescription([bridge, launch_testing.actions.ReadyToTest()]), {"bridge": bridge}
 
 
 class TestVirtualCan(unittest.TestCase):
@@ -53,6 +51,46 @@ class TestVirtualCan(unittest.TestCase):
 
     def test_motor_watchdog_with_frozen_ros_time(self) -> None:
         self.run_scenario(self.node, self.can)
+
+    def test_old_kernel_feedback_cannot_enable_motion(
+        self, proc_info: ActiveProcInfoHandler, bridge: LaunchNode
+    ) -> None:
+        proc_info.assertWaitForStartup(bridge)
+        pid = proc_info[bridge].pid
+        publisher = self.node.create_publisher(Twist, "/cmd_vel", 1)
+        deadline = time.monotonic() + 9
+        while publisher.get_subscription_count() == 0 and time.monotonic() < deadline:
+            rclpy.spin_once(self.node, timeout_sec=0.05)
+        self.assertGreater(publisher.get_subscription_count(), 0)
+        self.receive_commands(self.can)
+
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            # Confirm the executor is stopped before queuing the frame.
+            deadline = time.monotonic() + 2
+            while (
+                not Path(f"/proc/{pid}/status")
+                .read_text()
+                .split("State:")[1]
+                .lstrip()
+                .startswith("T")
+            ):
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.005)
+            self.can.send(FRAME.pack(0x201, 8, BODY.pack(400, 400, 101, 0, 1, 0)))
+            time.sleep(0.30)
+        finally:
+            os.kill(pid, signal.SIGCONT)
+
+        command = Twist()
+        command.linear.x = 0.26
+        wheels: list[tuple[int, int]] = []
+        deadline = time.monotonic() + 0.16
+        while time.monotonic() < deadline:
+            publisher.publish(command)
+            rclpy.spin_once(self.node, timeout_sec=0.01)
+            wheels.extend(wheel for _, wheel in self.receive_commands(self.can))
+        self.assertEqual(set(wheels), {(0, 0)})
 
     def test_recovery_requires_fresh_command_and_healthy_feedback(self) -> None:
         publisher = self.node.create_publisher(Twist, "/cmd_vel", 1)

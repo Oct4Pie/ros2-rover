@@ -68,14 +68,24 @@ class CanBridge : public rclcpp::Node {
         if (!frame) {
           break;
         }
-        if (const auto feedback = decode_feedback(*frame)) {
-          receive_feedback(*feedback, Watchdog::Clock::now());
+        if (const auto feedback = decode_feedback(frame->frame)) {
+          // Linux supplies a realtime timestamp. Measure its age once and use
+          // steady time for the watchdog from here on.
+          const auto received = Watchdog::Clock::now();
+          const auto age = std::chrono::system_clock::now() - frame->timestamp;
+          if (age >= 0ns && age < kFeedbackTimeout) {
+            const auto arrived =
+                received - std::chrono::duration_cast<Watchdog::Clock::duration>(age);
+            if (!last_feedback_ || arrived >= *last_feedback_) {
+              receive_feedback(*feedback, arrived);
+            }
+          }
         }
       }
     } catch (const std::exception& error) {
       transport_error_ = true;
       watchdog_.stop();
-      RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "%s", error.what());
+      RCLCPP_ERROR_THROTTLE(get_logger(), log_clock_, 2000, "%s", error.what());
     }
 
     const auto current = Watchdog::Clock::now();
@@ -87,7 +97,7 @@ class CanBridge : public rclcpp::Node {
     } catch (const std::exception& error) {
       transport_error_ = true;
       watchdog_.stop();
-      RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "%s", error.what());
+      RCLCPP_ERROR_THROTTLE(get_logger(), log_clock_, 2000, "%s", error.what());
     }
     if (++diagnostics_ticks_ == 10) {
       diagnostics_ticks_ = 0;
@@ -170,6 +180,7 @@ class CanBridge : public rclcpp::Node {
   std::uint8_t fault_bits_ = 0;
   int diagnostics_ticks_ = 0;
   bool transport_error_ = false;
+  rclcpp::Clock log_clock_{RCL_STEADY_TIME};
   double x_ = 0.0, y_ = 0.0, yaw_ = 0.0;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odometry_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diagnostics_;
