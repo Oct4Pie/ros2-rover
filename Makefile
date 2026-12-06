@@ -24,7 +24,8 @@ vcan-module: image
 	fi
 
 test: build vcan-module
-	$(DOCKER_RUN) --cap-add=NET_ADMIN $(IMAGE) scripts/test-in-container.sh
+	$(DOCKER_RUN) --init --env TINI_KILL_PROCESS_GROUP=1 --cap-add=NET_ADMIN $(IMAGE) \
+		scripts/test-in-container.sh
 
 demo: build
 	$(DOCKER_RUN) --init --env TINI_KILL_PROCESS_GROUP=1 --name $(DEMO_CONTAINER) $(IMAGE) \

@@ -17,7 +17,8 @@ jobs:
         with:
           persist-credentials: false
       - run: make lint
-      - run: make test
+      - name: Run the local test command
+        run: make test
       - uses: actions/upload-artifact@v7
         if: always()
         with:
