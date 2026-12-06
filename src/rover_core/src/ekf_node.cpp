@@ -67,6 +67,10 @@ class EkfNode : public rclcpp::Node {
   }
 
   void queue(const builtin_interfaces::msg::Time& stamp, Observation observation) {
+    // rclcpp::Time throws for negative seconds and normalizes an oversized nanosecond field.
+    if (stamp.sec < 0 || stamp.nanosec >= 1'000'000'000) {
+      return;
+    }
     const rclcpp::Time time(stamp, get_clock()->get_clock_type());
     if (time.nanoseconds() <= 0 || !std::isfinite(observation.first) ||
         !std::isfinite(observation.second) || time > now() + rclcpp::Duration::from_seconds(0.25)) {

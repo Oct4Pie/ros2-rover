@@ -13,6 +13,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_tools test/test_tools.py)
   add_launch_test(test/test_navigation.py TIMEOUT 200)
   add_launch_test(test/test_vcan.py TIMEOUT 40)
+  add_launch_test(test/test_ekf_node.py TIMEOUT 45)
 endif()
 
 ament_package()
