@@ -1,0 +1,178 @@
+import json
+import math
+import os
+import time
+import unittest
+from collections.abc import Callable
+from pathlib import Path
+
+import launch_testing
+import rclpy
+import yaml
+from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_share_directory
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description import LaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
+from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rover_bringup_tools.evaluation import Point, score
+from std_msgs.msg import String
+
+
+def generate_test_description() -> LaunchDescription:
+    share = Path(get_package_share_directory("rover_bringup"))
+    return LaunchDescription(
+        [
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(str(share / "launch" / "sim.launch.py"))
+            ),
+            launch_testing.actions.ReadyToTest(),
+        ]
+    )
+
+
+def stamp_of(msg: Odometry) -> float:
+    return msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9
+
+
+class TestNavigation(unittest.TestCase):
+    def test_patrol_world_pose_and_estimator_error(self) -> None:
+        share = Path(get_package_share_directory("rover_bringup"))
+        goals = yaml.safe_load((share / "config" / "waypoints.yaml").read_text())["waypoints"]
+        rclpy.init()
+        try:
+            node = Node(
+                "patrol_acceptance", parameter_overrides=[Parameter("use_sim_time", value=True)]
+            )
+            try:
+                self.run_patrol(node, goals)
+            finally:
+                node.destroy_node()
+        finally:
+            rclpy.try_shutdown()
+
+    def run_patrol(self, node: Node, goals: list[list[float]]) -> None:
+        streams: dict[str, list[Point]] = {
+            name: [] for name in ("truth", "wheel", "custom_ekf", "robot_localization")
+        }
+        maps: list[OccupancyGrid] = []
+        latest_truth: list[Odometry] = []
+        metrics: list[dict] = []
+
+        def callback(name: str) -> Callable[[Odometry], None]:
+            def capture(msg: Odometry) -> None:
+                p = msg.pose.pose.position
+                streams[name].append((stamp_of(msg), p.x, p.y))
+                if name == "truth":
+                    latest_truth[:] = [msg]
+
+            return capture
+
+        for name, topic in (
+            ("truth", "/sim/ground_truth"),
+            ("wheel", "/wheel/odom"),
+            ("custom_ekf", "/odom"),
+            ("robot_localization", "/baseline/odom"),
+        ):
+            node.create_subscription(Odometry, topic, callback(name), qos_profile_sensor_data)
+        node.create_subscription(
+            OccupancyGrid,
+            "/map",
+            lambda msg: maps.__setitem__(slice(None), [msg]),
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+        )
+
+        def capture_metrics(msg: String) -> None:
+            metrics.append(json.loads(msg.data))
+
+        node.create_subscription(String, "/metrics", capture_metrics, 10)
+        action = ActionClient(node, NavigateToPose, "/navigate_to_pose")
+        state = node.create_client(GetState, "/bt_navigator/get_state")
+        deadline = time.monotonic() + 55.0
+        while time.monotonic() < deadline:
+            rclpy.spin_once(node, timeout_sec=0.1)
+            if maps and latest_truth and action.server_is_ready() and state.service_is_ready():
+                future = state.call_async(GetState.Request())
+                rclpy.spin_until_future_complete(node, future, timeout_sec=0.5)
+                if future.done() and future.result().current_state.id == State.PRIMARY_STATE_ACTIVE:
+                    break
+                if not future.done():
+                    state.remove_pending_request(future)
+        else:
+            self.fail(
+                f"Stack did not become ready, map={bool(maps)}, "
+                f"sample counts={ {key: len(value) for key, value in streams.items()} }"
+            )
+        self.assertIn(100, maps[-1].data)
+        self.assertIn(0, maps[-1].data)
+
+        offsets = []
+        start = stamp_of(latest_truth[-1])
+        for x, y, yaw in goals:
+            goal = NavigateToPose.Goal()
+            goal.pose.header.frame_id = "map"
+            goal.pose.header.stamp = node.get_clock().now().to_msg()
+            goal.pose.pose.position.x = x
+            goal.pose.pose.position.y = y
+            goal.pose.pose.orientation.z = math.sin(yaw / 2)
+            goal.pose.pose.orientation.w = math.cos(yaw / 2)
+            sent = action.send_goal_async(goal)
+            rclpy.spin_until_future_complete(node, sent, timeout_sec=10.0)
+            self.assertTrue(sent.done(), f"Action response timed out for {(x, y)}")
+            handle = sent.result()
+            self.assertTrue(handle.accepted, f"Waypoint {(x, y)} was rejected")
+            completion = handle.get_result_async()
+            rclpy.spin_until_future_complete(node, completion, timeout_sec=40.0)
+            self.assertTrue(completion.done(), f"Waypoint {(x, y)} timed out")
+            outcome = completion.result()
+            self.assertEqual(outcome.status, GoalStatus.STATUS_SUCCEEDED, f"{(x, y)}: {outcome}")
+            measurement = latest_truth[-1]
+            pose = measurement.pose.pose
+            distance = math.hypot(x - pose.position.x, y - pose.position.y)
+            azimuth = math.atan2(
+                2
+                * (
+                    pose.orientation.w * pose.orientation.z
+                    + pose.orientation.x * pose.orientation.y
+                ),
+                1 - 2 * (pose.orientation.y**2 + pose.orientation.z**2),
+            )
+            heading = abs(math.remainder(yaw - azimuth, 2 * math.pi))
+            self.assertLessEqual(
+                (node.get_clock().now().nanoseconds / 1e9) - stamp_of(measurement),
+                0.25,
+                "Gazebo truth must still be fresh",
+            )
+            offsets.append({"goal": [x, y, yaw], "position_m": distance, "heading_rad": heading})
+            print(f"WAYPOINT {offsets[-1]}", flush=True)
+            self.assertLessEqual(distance, 0.30)
+            self.assertLessEqual(heading, 0.35)
+
+        finish = stamp_of(latest_truth[-1])
+        truth = [point for point in streams.pop("truth") if start <= point[0] <= finish]
+        result = score(truth, streams)
+        self.assertEqual(set(result), set(streams))
+        self.assertGreaterEqual(result["custom_ekf"]["samples"], max(100, int(0.80 * len(truth))))
+        self.assertLess(result["custom_ekf"]["rmse_m"], 0.35)
+        self.assertTrue(any(window.get("odom", {}).get("interval_count", 0) for window in metrics))
+        report = {
+            "waypoints": offsets,
+            "estimation": result,
+            "truth_sample_count": len(truth),
+            "simulated_seconds": finish - start,
+            "active_metrics": [
+                window
+                for window in metrics
+                if window.get("cmd_vel", {}).get("interval_count", 0) > 20
+            ],
+        }
+        print(f"ROVER_NAVIGATION_RESULT {json.dumps(report)}", flush=True)
+        if output := os.environ.get("ROVER_RESULTS_DIR"):
+            (Path(output) / "navigation.json").write_text(json.dumps(report, indent=2) + "\n")

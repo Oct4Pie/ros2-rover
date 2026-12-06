@@ -1,0 +1,5 @@
+# Pose list in the map frame, in metres and radians.
+waypoints:
+  - [1.45, 0.0, 0.0]
+  - [1.45, 1.65, 1.57]
+  - [0.05, 1.65, 3.14]

@@ -1,0 +1,15 @@
+/tf_static:
+  durability: transient_local
+  reliability: reliable
+  history: keep_last
+  depth: 10
+/map:
+  durability: transient_local
+  reliability: reliable
+  history: keep_last
+  depth: 1
+/robot_description:
+  durability: transient_local
+  reliability: reliable
+  history: keep_last
+  depth: 1

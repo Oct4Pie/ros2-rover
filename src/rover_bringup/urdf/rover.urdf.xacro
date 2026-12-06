@@ -1,0 +1,125 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="rover">
+  <xacro:arg name="simulation" default="false"/>
+  <xacro:property name="radius" value="0.065"/>
+  <xacro:property name="track" value="0.32"/>
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.04 0 0.055"/>
+      <mass value="3.5"/>
+      <inertia ixx="0.026" ixy="0" ixz="0" iyy="0.054" iyz="0" izz="0.075"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.03 0 0.055"/>
+      <geometry><box size="0.41 0.27 0.08"/></geometry>
+      <material name="blue"><color rgba="0.12 0.36 0.62 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.03 0 0.055"/>
+      <geometry><box size="0.41 0.27 0.08"/></geometry>
+    </collision>
+  </link>
+
+  <xacro:macro name="wheel" params="side sign">
+    <link name="${side}_wheel">
+      <inertial>
+        <mass value="0.28"/>
+        <inertia ixx="0.00033" ixy="0" ixz="0" iyy="0.00059" iyz="0" izz="0.00033"/>
+      </inertial>
+      <visual>
+        <origin rpy="1.57079632679 0 0"/>
+        <geometry><cylinder radius="${radius}" length="0.042"/></geometry>
+        <material name="rubber"><color rgba="0.1 0.1 0.1 1"/></material>
+      </visual>
+      <collision>
+        <origin rpy="1.57079632679 0 0"/>
+        <geometry><cylinder radius="${radius}" length="0.042"/></geometry>
+      </collision>
+    </link>
+    <joint name="${side}_wheel_joint" type="continuous">
+      <parent link="base_link"/><child link="${side}_wheel"/>
+      <origin xyz="0 ${sign * track / 2} 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+    <gazebo reference="${side}_wheel"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  </xacro:macro>
+  <xacro:wheel side="left" sign="1"/>
+  <xacro:wheel side="right" sign="-1"/>
+
+  <link name="caster_link">
+    <inertial>
+      <mass value="0.05"/>
+      <inertia ixx="0.00002" ixy="0" ixz="0" iyy="0.00002" iyz="0" izz="0.00002"/>
+    </inertial>
+    <visual><geometry><sphere radius="0.028"/></geometry></visual>
+    <collision><geometry><sphere radius="0.028"/></geometry></collision>
+  </link>
+  <joint name="caster_joint" type="fixed">
+    <parent link="base_link"/><child link="caster_link"/>
+    <origin xyz="-0.18 0 -0.037"/>
+  </joint>
+  <gazebo reference="caster_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  <gazebo reference="caster_link"><mu1>0.015</mu1><mu2>0.015</mu2></gazebo>
+
+  <xacro:macro name="sensor_link" params="name xyz">
+    <link name="${name}">
+      <inertial>
+        <mass value="0.05"/>
+        <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
+      </inertial>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/><child link="${name}"/>
+      <origin xyz="${xyz}"/>
+    </joint>
+    <gazebo reference="${name}_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  </xacro:macro>
+  <xacro:sensor_link name="laser_link" xyz="0.09 0 0.14"/>
+  <xacro:sensor_link name="imu_link" xyz="0 0 0.08"/>
+
+  <xacro:if value="$(arg simulation)">
+    <gazebo reference="imu_link">
+      <sensor name="imu" type="imu">
+        <always_on>true</always_on><update_rate>50</update_rate><topic>/rover/imu</topic>
+        <imu>
+          <angular_velocity>
+            <z><noise type="gaussian"><mean>0.015</mean><stddev>0.008</stddev></noise></z>
+          </angular_velocity>
+        </imu>
+      </sensor>
+    </gazebo>
+    <gazebo reference="laser_link">
+      <sensor name="lidar" type="gpu_lidar">
+        <always_on>true</always_on><update_rate>10</update_rate><topic>/rover/scan</topic>
+        <lidar>
+          <scan><horizontal>
+            <samples>360</samples><resolution>1</resolution>
+            <min_angle>-3.14159265</min_angle><max_angle>3.14159265</max_angle>
+          </horizontal></scan>
+          <range><min>0.12</min><max>10.0</max><resolution>0.01</resolution></range>
+        </lidar>
+      </sensor>
+    </gazebo>
+    <gazebo>
+      <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+        <left_joint>left_wheel_joint</left_joint><right_joint>right_wheel_joint</right_joint>
+        <wheel_separation>${track}</wheel_separation><wheel_radius>${radius}</wheel_radius>
+        <topic>/rover/cmd_vel</topic><odom_topic>/rover/wheel_odom</odom_topic>
+        <odom_publish_frequency>40</odom_publish_frequency>
+        <frame_id>odom</frame_id><child_frame_id>base_link</child_frame_id>
+        <max_linear_acceleration>1.4</max_linear_acceleration>
+        <max_angular_acceleration>3.0</max_angular_acceleration>
+      </plugin>
+      <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+        <odom_topic>/rover/truth</odom_topic><odom_frame>world</odom_frame>
+        <robot_base_frame>base_link</robot_base_frame><odom_publish_frequency>50</odom_publish_frequency>
+        <dimensions>2</dimensions>
+      </plugin>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>/rover/joints</topic><joint_name>left_wheel_joint</joint_name>
+        <joint_name>right_wheel_joint</joint_name>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+</robot>

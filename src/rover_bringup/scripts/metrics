@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Publish wall-time topic cadence, callback timer jitter and CPU usage."""
+
+import json
+import math
+import statistics
+import time
+from collections import deque
+from pathlib import Path
+
+import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from rclpy.clock import Clock, ClockType
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from std_msgs.msg import String
+
+
+class Cadence:
+    def __init__(self) -> None:
+        self.last: float | None = None
+        self.intervals: deque[float] = deque(maxlen=1000)
+
+    def sample(self) -> None:
+        now = time.monotonic()
+        if self.last is not None:
+            self.intervals.append((now - self.last) * 1000)
+        self.last = now
+
+    def snapshot(self) -> dict[str, float | int]:
+        values = sorted(self.intervals)
+        self.intervals.clear()
+        if not values:
+            return {"interval_count": 0}
+        return {
+            "interval_count": len(values),
+            "mean_ms": statistics.fmean(values),
+            "p95_ms": values[math.ceil(0.95 * len(values)) - 1],
+            "max_ms": values[-1],
+        }
+
+
+def cgroup_cpu_seconds() -> float | None:
+    try:
+        for line in Path("/sys/fs/cgroup/cpu.stat").read_text().splitlines():
+            key, value = line.split()
+            if key == "usage_usec":
+                return int(value) / 1e6
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+class Metrics(Node):
+    def __init__(self) -> None:
+        super().__init__("rover_metrics")
+        self.commands = Cadence()
+        self.odometry = Cadence()
+        self.loop = Cadence()
+        self.wall = time.monotonic()
+        self.process = time.process_time()
+        self.cgroup = cgroup_cpu_seconds()
+        self.publisher = self.create_publisher(String, "metrics", 10)
+        self.create_subscription(
+            Twist, "cmd_vel", lambda _: self.commands.sample(), qos_profile_sensor_data
+        )
+        self.create_subscription(
+            Odometry, "odom", lambda _: self.odometry.sample(), qos_profile_sensor_data
+        )
+        steady = Clock(clock_type=ClockType.STEADY_TIME)
+        self.create_timer(0.02, self.loop.sample, clock=steady)
+        self.create_timer(2.0, self.report, clock=steady)
+
+    def report(self) -> None:
+        wall, process, cgroup = time.monotonic(), time.process_time(), cgroup_cpu_seconds()
+        elapsed = wall - self.wall
+        summary = {
+            "window_seconds": elapsed,
+            "cmd_vel": self.commands.snapshot(),
+            "odom": self.odometry.snapshot(),
+            "timer_20ms": self.loop.snapshot(),
+            "metrics_cpu_cores": (process - self.process) / elapsed,
+        }
+        if cgroup is not None and self.cgroup is not None:
+            summary["cgroup_cpu_cores"] = (cgroup - self.cgroup) / elapsed
+        self.wall, self.process, self.cgroup = wall, process, cgroup
+        self.publisher.publish(String(data=json.dumps(summary)))
+
+
+def main() -> None:
+    rclpy.init()
+    try:
+        node = Metrics()
+        try:
+            rclpy.spin(node)
+        except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+            pass
+        finally:
+            node.destroy_node()
+    finally:
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()
