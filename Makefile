@@ -9,7 +9,7 @@ image:
 	docker build --platform $(PLATFORM) -t $(IMAGE) .
 
 build: image
-	$(DOCKER_RUN) $(IMAGE) colcon build --merge-install --cmake-args -DCMAKE_BUILD_TYPE=Release
+	$(DOCKER_RUN) $(IMAGE) colcon build --base-paths src --merge-install --cmake-args -DCMAKE_BUILD_TYPE=Release
 
 lint: image
 	$(DOCKER_RUN) $(IMAGE) scripts/lint.sh
