@@ -10,3 +10,13 @@ __pycache__/
 *.pyc
 .DS_Store
 /.docker-build.log
+/.venv/
+/venv/
+/.mypy_cache/
+/.hypothesis/
+/models/
+/weights/
+*.onnx
+*.safetensors
+*.pt
+*.pth

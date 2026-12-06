@@ -1,10 +1,10 @@
 IMAGE ?= ros2-rover:jazzy
 PLATFORM ?= linux/arm64
-DEMO_CONTAINER ?= ros2-rover-demo
-BAG ?=
+DEMO_CONTAINER ?= ros2-rover-demo-$(shell pwd | cksum | cut -d ' ' -f 1)
+export BAG ?=
 DOCKER_RUN = docker run --rm --platform $(PLATFORM) -v "$(CURDIR):/ws"
 
-.PHONY: image build lint format test demo shell record vcan-module
+.PHONY: image build lint format test demo shell record vcan-module demo-name
 image:
 	docker build --platform $(PLATFORM) -t $(IMAGE) .
 
@@ -34,5 +34,8 @@ demo: build
 shell: build
 	$(DOCKER_RUN) -it $(IMAGE) bash
 
+demo-name:
+	@printf '%s\n' "$(DEMO_CONTAINER)"
+
 record:
-	docker exec -it $(DEMO_CONTAINER) rover-entrypoint scripts/record-bag.sh $(if $(BAG),"$(BAG)")
+	docker exec -it "$(DEMO_CONTAINER)" rover-entrypoint scripts/record-bag.sh "$$BAG"

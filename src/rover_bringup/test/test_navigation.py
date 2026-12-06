@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import signal
 import subprocess
 import tempfile
 import time
@@ -97,6 +98,42 @@ class TestNavigation(unittest.TestCase):
             self.assertEqual(patrol.returncode, 1, output)
             self.assertIn("timed out, cancellation confirmed", output)
 
+    def test_records_readable_mcap_from_sim(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        with tempfile.TemporaryDirectory(prefix="rover-record-test-") as directory:
+            bag = Path(directory) / "workshop run"
+            recorder = subprocess.Popen(
+                [str(root / "scripts" / "record-bag.sh"), str(bag)], cwd=root
+            )
+            try:
+                deadline = time.monotonic() + 8
+                while not list(bag.glob("*.mcap")):
+                    self.assertIsNone(recorder.poll(), "Recorder exited before creating an MCAP")
+                    self.assertLess(time.monotonic(), deadline, "Recorder did not discover /clock")
+                    time.sleep(0.1)
+                time.sleep(3.0)
+            finally:
+                if recorder.poll() is None:
+                    recorder.send_signal(signal.SIGINT)
+                    try:
+                        recorder.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        recorder.kill()
+                        recorder.wait()
+                        raise
+
+            self.assertEqual(recorder.returncode, 0)
+            info = subprocess.check_output(["ros2", "bag", "info", str(bag)], text=True, timeout=10)
+            self.assertIn("mcap", info)
+            metadata = yaml.safe_load((bag / "metadata.yaml").read_text(encoding="utf-8"))
+            channels = metadata["rosbag2_bagfile_information"]["topics_with_message_count"]
+            recorded = {
+                channel["topic_metadata"]["name"]
+                for channel in channels
+                if channel["message_count"] > 0
+            }
+            self.assertTrue({"/clock", "/map", "/odom", "/scan", "/tf", "/tf_static"} <= recorded)
+
     def run_patrol(self, node: Node, goals: list[list[float]]) -> None:
         streams: dict[str, list[Point]] = {
             name: [] for name in ("truth", "wheel", "custom_ekf", "robot_localization")
@@ -184,7 +221,14 @@ class TestNavigation(unittest.TestCase):
                 0.25,
                 "Gazebo truth must still be fresh",
             )
-            offsets.append({"goal": [x, y, yaw], "position_m": distance, "heading_rad": heading})
+            offsets.append(
+                {
+                    "goal": [x, y, yaw],
+                    "actual_xy_m": [pose.position.x, pose.position.y],
+                    "position_m": distance,
+                    "heading_rad": heading,
+                }
+            )
             print(f"WAYPOINT {offsets[-1]}", flush=True)
             self.assertLessEqual(distance, 0.30)
             self.assertLessEqual(heading, 0.35)
@@ -202,6 +246,7 @@ class TestNavigation(unittest.TestCase):
             "estimation": result,
             "truth_sample_count": len(truth),
             "simulated_seconds": finish - start,
+            "ground_truth_txy": truth,
             "active_metrics": [
                 window
                 for window in metrics
@@ -212,7 +257,8 @@ class TestNavigation(unittest.TestCase):
         report["cancel_settled_max_motion_m"] = self.cancel_moving_goal(
             node, action, goals[1], truth_stream
         )
-        print(f"ROVER_NAVIGATION_RESULT {json.dumps(report)}", flush=True)
+        summary = {key: value for key, value in report.items() if key != "ground_truth_txy"}
+        print(f"ROVER_NAVIGATION_RESULT {json.dumps(summary)}", flush=True)
         if output := os.environ.get("ROVER_RESULTS_DIR"):
             (Path(output) / "navigation.json").write_text(json.dumps(report, indent=2) + "\n")
 

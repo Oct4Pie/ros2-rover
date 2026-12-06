@@ -9,7 +9,7 @@
   "workspaceFolder": "/ws",
   "overrideCommand": true,
   "runArgs": ["--cap-add=NET_ADMIN"],
-  "postCreateCommand": "rover-entrypoint colcon build --merge-install --cmake-args -DCMAKE_BUILD_TYPE=Release",
+  "postCreateCommand": "rover-entrypoint colcon build --base-paths src --merge-install --cmake-args -DCMAKE_BUILD_TYPE=Release",
   "customizations": {
     "vscode": {
       "extensions": ["ms-iot.vscode-ros", "ms-vscode.cpptools", "ms-python.python"]
