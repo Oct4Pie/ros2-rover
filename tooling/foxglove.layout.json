@@ -1,0 +1,52 @@
+{
+  "configById": {
+    "3D!rover": {
+      "followTf": "map",
+      "followMode": "follow-pose",
+      "cameraState": {
+        "distance": 12,
+        "perspective": false,
+        "phi": 0,
+        "thetaOffset": 0,
+        "targetOffset": [0, 0, 0],
+        "fovy": 0.785398,
+        "near": 0.01,
+        "far": 500
+      },
+      "topics": {
+        "/map": {"visible": true},
+        "/scan": {"visible": true},
+        "/robot_description": {"visible": true},
+        "/plan": {"visible": true}
+      }
+    },
+    "Plot!velocity": {
+      "paths": [
+        {"value": "/cmd_vel.linear.x", "enabled": true, "timestampMethod": "receiveTime"},
+        {"value": "/odom.twist.twist.linear.x", "enabled": true, "timestampMethod": "receiveTime"},
+        {"value": "/wheel/odom.twist.twist.linear.x", "enabled": true, "timestampMethod": "receiveTime"}
+      ],
+      "xAxisVal": "timestamp",
+      "showLegend": true,
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true
+    },
+    "RawMessages!metrics": {"topicPath": "/metrics"}
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "linkedGlobalVariables": [],
+  "playbackConfig": {"speed": 1, "messageOrder": "receiveTime"},
+  "layout": {
+    "direction": "row",
+    "splitPercentage": 65,
+    "first": "3D!rover",
+    "second": {
+      "direction": "column",
+      "splitPercentage": 58,
+      "first": "Plot!velocity",
+      "second": "RawMessages!metrics"
+    }
+  }
+}
