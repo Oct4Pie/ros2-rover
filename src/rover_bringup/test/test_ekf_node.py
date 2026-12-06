@@ -57,20 +57,22 @@ class TestEkfNode(unittest.TestCase):
             and tf.get_publisher_count() > 0,
             "EKF topic discovery",
         )
-        # DDS discovery can complete before the first best-effort sample can get through.
         self.advance(1000)
         deadline = time.monotonic() + 3
-        warmup_stamps = [stamp(1400), stamp(1410)]
+        clock_ms = 1500
         while time.monotonic() < deadline:
-            self.clock.publish(Clock(clock=stamp(1500)))
-            self.wheel(1400, speed=0.0)
-            self.gyro(1410)
+            # A delivered gyro sample can make an earlier, retried wheel stamp stale.
+            wheel_ms, gyro_ms = clock_ms - 100, clock_ms - 90
+            self.clock.publish(Clock(clock=stamp(clock_ms)))
+            self.wheel(wheel_ms, speed=0.0)
+            self.gyro(gyro_ms)
             self.drain()
             if all(
-                any(msg.header.stamp == item for msg in self.odometry)
-                for item in warmup_stamps
+                any(msg.header.stamp == expected for msg in self.odometry)
+                for expected in (stamp(wheel_ms), stamp(gyro_ms))
             ):
                 break
+            clock_ms += 100
         else:
             self.fail("EKF did not receive both warm-up observations")
         self.advance(1000)
@@ -146,7 +148,7 @@ class TestEkfNode(unittest.TestCase):
         self.assertEqual(len(self.odometry), 4)
         self.assertGreater(fresh.twist.twist.linear.x, 0.8)
 
-    def test_drops_bad_observations(self) -> None:
+    def test_invalid_observations(self) -> None:
         self.wheel(10_000)
         before = self.sample(10_000)
         self.wheel(-1000)
@@ -171,7 +173,7 @@ class TestEkfNode(unittest.TestCase):
         )
         self.assertAlmostEqual(after.twist.twist.angular.z, 0.0)
 
-    def test_wheel_timeout_with_live_gyro(self) -> None:
+    def test_gyro_after_wheel_timeout(self) -> None:
         self.wheel(10_000)
         speed = self.sample(10_000).twist.twist.linear.x
         self.assertGreater(speed, 0.9)
