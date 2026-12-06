@@ -98,6 +98,7 @@ class EkfNode : public rclcpp::Node {
         const double dt = (stamp - *last_sample_).seconds();
         if (dt > 0.5) {
           filter_.reset_motion(dt);
+          last_wheels_.reset();
         } else {
           filter_.predict(dt);
         }

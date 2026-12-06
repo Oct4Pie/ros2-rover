@@ -47,6 +47,7 @@ bt_navigator:
     global_frame: map
     robot_base_frame: base_link
     odom_topic: /odom
+    default_server_timeout: 100
     navigators: [navigate_to_pose]
     navigate_to_pose:
       plugin: nav2_bt_navigator::NavigateToPoseNavigator
