@@ -92,6 +92,7 @@ class EkfNode : public rclcpp::Node {
     last_clock_ = clock_now;
     // Two independent DDS subscriptions can deliver adjacent sensor stamps out of order.
     const auto ready = clock_now.nanoseconds() - 40'000'000;
+    const auto motion_timeout = rclcpp::Duration::from_seconds(0.5);
     while (!pending_.empty() && pending_.begin()->first.nanoseconds() <= ready) {
       const auto [stamp, observation] = *pending_.begin();
       pending_.erase(pending_.begin());
@@ -99,19 +100,23 @@ class EkfNode : public rclcpp::Node {
         continue;
       }
       if (last_sample_) {
-        const double dt = (stamp - *last_sample_).seconds();
-        if (dt > 0.5) {
-          filter_.reset_motion(dt);
+        const auto dt = stamp - *last_sample_;
+        if (dt > motion_timeout) {
+          filter_.reset_motion(dt.seconds());
+          last_wheels_.reset();
+        } else if (last_wheels_ && stamp - *last_wheels_ >= motion_timeout) {
+          // Predict with wheel velocity only up to its deadline, even when gyro data
+          // keeps arriving and the next observation straddles that deadline.
+          const auto expiry = *last_wheels_ + motion_timeout;
+          filter_.predict((expiry - *last_sample_).seconds());
+          filter_.reset_motion(motion_timeout.seconds());
+          filter_.predict((stamp - expiry).seconds());
           last_wheels_.reset();
         } else {
-          filter_.predict(dt);
+          filter_.predict(dt.seconds());
         }
       }
       last_sample_ = stamp;
-      if (last_wheels_ && (stamp - *last_wheels_).seconds() > 0.5) {
-        filter_.reset_motion(0.5);
-        last_wheels_.reset();
-      }
       if (observation.wheels) {
         last_wheels_ = stamp;
         filter_.observe_wheels(observation.first, observation.second, speed_variance_,

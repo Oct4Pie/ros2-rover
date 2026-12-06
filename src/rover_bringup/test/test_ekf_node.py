@@ -139,6 +139,23 @@ class TestEkfNode(unittest.TestCase):
         self.assertAlmostEqual(after.pose.pose.position.x, before.twist.twist.linear.x * 0.1)
         self.assertAlmostEqual(after.twist.twist.angular.z, 0.0)
 
+    def test_gyro_cannot_keep_expired_wheel_speed_alive(self) -> None:
+        self.wheel(10_000)
+        speed = self.sample(10_000).twist.twist.linear.x
+        self.assertGreater(speed, 0.9)
+        self.advance(10_450)
+        self.gyro(10_450)
+        before = self.sample(10_450).pose.pose.position.x
+        self.assertAlmostEqual(before, speed * 0.45)
+        self.gyro(10_650)
+        expired = self.sample(10_650)
+        self.assertAlmostEqual(expired.pose.pose.position.x, speed * 0.5)
+        self.assertEqual(expired.twist.twist.linear.x, 0.0)
+        self.gyro(10_750)
+        self.assertAlmostEqual(self.sample(10_750).pose.pose.position.x, speed * 0.5)
+        self.wheel(10_850, speed=-1.0)
+        self.assertLess(self.sample(10_850).twist.twist.linear.x, -0.8)
+
     def test_input_gap_holds_pose_and_rewind_discards_pending_observations(self) -> None:
         self.wheel(10_000, turn=0.5)
         self.sample(10_000)
