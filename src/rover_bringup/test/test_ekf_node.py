@@ -52,9 +52,27 @@ class TestEkfNode(unittest.TestCase):
             and tf.get_publisher_count() > 0,
             "EKF topic discovery",
         )
-        # The same launched process serves all cases. Rewind before starting each case.
+        # Discovery alone does not guarantee delivery of the first best-effort sample.
+        # Exchange warm-up observations before sending any one-shot test inputs.
+        self.advance(1000)
+        deadline = time.monotonic() + 3
+        warmup_stamps = [stamp(1400), stamp(1410)]
+        while time.monotonic() < deadline:
+            self.clock.publish(Clock(clock=stamp(1500)))
+            self.wheel(1400, speed=0.0)
+            self.gyro(1410)
+            self.drain()
+            if all(
+                any(msg.header.stamp == item for msg in self.odometry) for item in warmup_stamps
+            ):
+                break
+        else:
+            self.fail("EKF did not receive both warm-up observations")
+        # Rewind the shared process so warm-up observations cannot affect assertions.
         self.advance(1000)
         self.advance(10_000)
+        self.odometry.clear()
+        self.transforms.clear()
 
     def wait_for(self, ready: Callable[[], bool], description: str) -> None:
         deadline = time.monotonic() + 3
